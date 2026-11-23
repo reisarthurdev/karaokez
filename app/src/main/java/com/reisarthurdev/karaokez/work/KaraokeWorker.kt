@@ -2,7 +2,9 @@ package com.reisarthurdev.karaokez.work
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
@@ -12,6 +14,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.reisarthurdev.karaokez.KaraokezApp
+import com.reisarthurdev.karaokez.MainActivity
 import com.reisarthurdev.karaokez.R
 import com.reisarthurdev.karaokez.data.db.TrackEntity
 import com.reisarthurdev.karaokez.dsp.MdxNetProcessor
@@ -129,6 +132,26 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             lyrics = lyrics?.text,
             synced = lyrics?.synced ?: false,
         )
+        notifyDone(title, hasLyrics = lyrics != null)
+    }
+
+    private fun notifyDone(title: String, hasLyrics: Boolean) {
+        val manager = applicationContext.getSystemService(NotificationManager::class.java)
+        val openApp = PendingIntent.getActivity(
+            applicationContext,
+            notificationId,
+            Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Karaokê pronto")
+            .setContentText(if (hasLyrics) title else "$title (sem letra encontrada)")
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .build()
+        // Id diferente da notificação de progresso, que some quando o worker termina.
+        runCatching { manager.notify(notificationId + 1, notification) }
     }
 
     private var lastReport = 0L

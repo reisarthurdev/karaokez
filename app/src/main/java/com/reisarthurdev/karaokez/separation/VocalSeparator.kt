@@ -17,6 +17,9 @@ class VocalSeparator(modelFile: File, private val model: SeparationModel) : Auto
         modelFile.absolutePath,
         OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            // Celulares big.LITTLE: usar todos os núcleos joga trabalho nos núcleos fracos e
+            // deixa tudo mais lento. 4 threads ≈ núcleos de performance.
+            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
         },
     )
     private val inputName = session.inputNames.first()
