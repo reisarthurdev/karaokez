@@ -47,13 +47,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease --stacktrace
 
+      # Nome fixo: o link releases/latest/download/karaokez.apk nunca muda.
       - name: Renomear APK
-        run: cp app/build/outputs/apk/release/app-release.apk "karaokez-${{ github.run_number }}.apk"
+        run: cp app/build/outputs/apk/release/app-release.apk karaokez.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: karaokez-apk
-          path: karaokez-*.apk
+          path: karaokez.apk
 
       # Mantém sempre o último APK da main na release "latest".
       - name: Publicar release
@@ -62,8 +63,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest "karaokez-${{ github.run_number }}.apk" \
+          # O título "build N" é o que o atualizador do app usa como versão.
+          gh release create latest karaokez.apk \
             --title "Karaokez build ${{ github.run_number }}" \
-            --notes "APK compilado do commit ${GITHUB_SHA::7}." \
+            --notes "$(git log -1 --pretty=%s) (${GITHUB_SHA::7})" \
             --target "$GITHUB_SHA" \
             --latest

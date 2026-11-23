@@ -10,6 +10,12 @@ App Android (Material You) que transforma qualquer música do YouTube em karaok�
 ## Baixar o APK
 
 Cada push na `main` compila o app no GitHub Actions e publica o APK na release [`latest`](../../releases/tag/latest).
+Link direto: `https://github.com/reisarthurdev/karaokez/releases/latest/download/karaokez.apk`
+
+### Atualizar pelo app
+
+Menu (⋮) da biblioteca → **Verificar atualizações**. O app também verifica sozinho ao abrir e mostra um aviso quando há build novo.
+Como o repo é privado, o app pede um token fine-grained do GitHub só com **Contents: Read-only** no repo `karaokez`.
 
 ### Assinatura fixa (recomendado)
 

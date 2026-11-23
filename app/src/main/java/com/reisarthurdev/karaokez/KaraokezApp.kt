@@ -8,6 +8,7 @@ import com.reisarthurdev.karaokez.data.lyrics.LyricsRepository
 import com.reisarthurdev.karaokez.data.youtube.YouTubeRepository
 import com.reisarthurdev.karaokez.player.PlayerConnection
 import com.reisarthurdev.karaokez.separation.ModelManager
+import com.reisarthurdev.karaokez.update.UpdateRepository
 import com.reisarthurdev.karaokez.work.ProcessingScheduler
 import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
@@ -24,7 +25,7 @@ class KaraokezApp : Application() {
 }
 
 /** Injeção de dependência manual: o app é pequeno demais para justificar Hilt. */
-class AppContainer(context: Context) {
+class AppContainer(val context: Context) {
     val okHttp: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -38,6 +39,7 @@ class AppContainer(context: Context) {
     val models = ModelManager(context, okHttp)
     val scheduler = ProcessingScheduler(context, tracks)
     val player = PlayerConnection(context)
+    val updates = UpdateRepository(context, okHttp)
 
     /** Garante que só uma música seja separada por vez. */
     val processingLock = Mutex()
