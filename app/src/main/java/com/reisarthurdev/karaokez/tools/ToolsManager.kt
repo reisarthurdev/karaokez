@@ -3,7 +3,6 @@ package com.reisarthurdev.karaokez.tools
 import android.content.Context
 import androidx.core.content.edit
 import com.reisarthurdev.karaokez.ytapi.YouTubeBackend
-import dalvik.system.DexClassLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +29,7 @@ sealed interface ToolsCheck {
  *
  * - o APK do app traz uma cópia do plugin nos assets (funciona offline desde a 1ª abertura);
  * - "Atualizar ferramentas" baixa a release `tools` do GitHub (publicada pelo workflow diário);
- * - o plugin é carregado com [DexClassLoader] e só substitui o atual se carregar sem erro.
+ * - o plugin é carregado com [PluginClassLoader] e só substitui o atual se carregar sem erro.
  */
 class ToolsManager(context: Context, client: OkHttpClient) {
     private val appContext = context.applicationContext
@@ -119,7 +118,7 @@ class ToolsManager(context: Context, client: OkHttpClient) {
     private fun load(apk: File): YouTubeBackend {
         // Android 14+ exige que código carregado dinamicamente esteja em arquivo somente leitura.
         apk.setReadOnly()
-        val loader = DexClassLoader(apk.absolutePath, null, null, javaClass.classLoader)
+        val loader = PluginClassLoader(apk, javaClass.classLoader!!)
         val backend = loader.loadClass(BACKEND_CLASS).getDeclaredConstructor().newInstance() as YouTubeBackend
         if (backend.apiVersion() != YouTubeBackend.API_VERSION) {
             throw IllegalStateException("plugin com contrato ${backend.apiVersion()}, app espera ${YouTubeBackend.API_VERSION}")
