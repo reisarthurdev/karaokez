@@ -11,18 +11,16 @@ import java.nio.FloatBuffer
  * Remove a voz de um PCM (gerado pelo [AudioDecoder]) usando um modelo MDX-Net via ONNX Runtime.
  * Toda a matemática de STFT/blocos fica no [MdxNetProcessor] (Java puro, testado contra numpy).
  */
-class VocalSeparator(modelFile: File, private val model: SeparationModel) : AutoCloseable {
+class VocalSeparator(
+    modelFile: File,
+    private val model: SeparationModel,
+    accelerator: Accelerator,
+) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
-    private val session: OrtSession = env.createSession(
-        modelFile.absolutePath,
-        OrtSession.SessionOptions().apply {
-            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            // Só os núcleos de performance: threads nos núcleos fracos atrasam o conjunto todo.
-            setIntraOpNumThreads(CpuInfo.performanceCores())
-            setInterOpNumThreads(1)
-            setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
-        },
-    )
+    private val options = accelerator.sessionOptions()
+    private val session: OrtSession = runCatching { env.createSession(modelFile.absolutePath, options) }
+        // Se o acelerador escolhido falhar agora (driver, memória), cai para a CPU.
+        .getOrElse { env.createSession(modelFile.absolutePath, Accelerator.CPU.sessionOptions()) }
     private val inputName = session.inputNames.first()
     private val shape = longArrayOf(1, 4, model.dimF.toLong(), model.dimT.toLong())
 
@@ -77,5 +75,6 @@ class VocalSeparator(modelFile: File, private val model: SeparationModel) : Auto
 
     override fun close() {
         session.close()
+        options.close()
     }
 }

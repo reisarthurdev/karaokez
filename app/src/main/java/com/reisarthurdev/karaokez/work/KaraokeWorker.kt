@@ -2,9 +2,7 @@ package com.reisarthurdev.karaokez.work
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.SystemClock
@@ -15,7 +13,6 @@ import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.reisarthurdev.karaokez.KaraokezApp
-import com.reisarthurdev.karaokez.MainActivity
 import com.reisarthurdev.karaokez.R
 import com.reisarthurdev.karaokez.data.db.TrackEntity
 import com.reisarthurdev.karaokez.data.youtube.HttpStatusException
@@ -43,7 +40,8 @@ enum class Stage(val label: String, val weight: Float) {
     DOWNLOADING("Baixando áudio", 0.10f),
     MODEL("Baixando modelo de IA (só na 1ª vez)", 0.10f),
     DECODING("Preparando áudio", 0.05f),
-    SEPARATING("Separando a voz", 0.75f),
+    TUNING("Otimizando para o seu celular (só na 1ª vez)", 0.03f),
+    SEPARATING("Separando a voz", 0.72f),
 }
 
 /**
@@ -101,14 +99,24 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         val modelFile = container.models.ensure(model) { report(title, Stage.MODEL, it) }
 
+        // Na 1ª vez com cada modelo, mede o acelerador mais rápido do aparelho. Roda em paralelo
+        // com a decodificação, que mal usa a CPU.
+        val acceleratorJob = async(Dispatchers.Default) {
+            container.accelerators.cached(model) ?: container.accelerators.tune(modelFile, model)
+        }
+
         val pcm = File(workDir, "mix.f32")
         report(title, Stage.DECODING, 0f)
         val frames = AudioDecoder.decode(audio, pcm) { report(title, Stage.DECODING, it) }
         audio.delete()
 
+        if (!acceleratorJob.isCompleted) report(title, Stage.TUNING, 0f)
+        val accelerator = acceleratorJob.await()
+        Log.i(TAG, "Separando com ${model.name} em $accelerator")
+
         val tmpOut = File(workDir, "instrumental.m4a")
         withContext(Dispatchers.Default) {
-            VocalSeparator(modelFile, model).use { separator ->
+            VocalSeparator(modelFile, model, accelerator).use { separator ->
                 AacEncoder(tmpOut).use { encoder ->
                     separator.separate(pcm, frames, encoder) { fraction ->
                         if (isStopped) return@separate false
@@ -132,26 +140,6 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             lyrics = lyrics?.text,
             synced = lyrics?.synced ?: false,
         )
-        notifyDone(title, hasLyrics = lyrics != null)
-    }
-
-    private fun notifyDone(title: String, hasLyrics: Boolean) {
-        val manager = applicationContext.getSystemService(NotificationManager::class.java)
-        val openApp = PendingIntent.getActivity(
-            applicationContext,
-            notificationId,
-            Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Karaokê pronto")
-            .setContentText(if (hasLyrics) title else "$title (sem letra encontrada)")
-            .setContentIntent(openApp)
-            .setAutoCancel(true)
-            .build()
-        // Id diferente da notificação de progresso, que some quando o worker termina.
-        runCatching { manager.notify(notificationId + 1, notification) }
     }
 
     private var lastReport = 0L

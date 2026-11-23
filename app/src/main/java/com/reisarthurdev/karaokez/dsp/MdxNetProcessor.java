@@ -1,6 +1,10 @@
 package com.reisarthurdev.karaokez.dsp;
 
 import java.io.IOException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * Pré e pós-processamento de modelos MDX-Net (UVR) para separação de fontes.
@@ -120,22 +124,74 @@ public final class MdxNetProcessor {
     /**
      * Processa {@code totalFrames} quadros da fonte e escreve exatamente {@code totalFrames}
      * quadros do stem principal no sink.
+     *
+     * <p>Em pipeline: enquanto o modelo roda o bloco N (na thread que chamou), uma thread de
+     * apoio termina o bloco N-1 (ISTFT + sink) e prepara o N+1 (leitura + STFT). Assim o custo
+     * da DSP fica escondido atrás da inferência. Source e Sink são chamados só pela thread de
+     * apoio (ou pela chamadora no começo/fim), nunca ao mesmo tempo.
      */
     public void process(long totalFrames, Source source, Model model, Sink sink, Progress progress)
             throws Exception {
-        int chunks = chunkCount(totalFrames);
-        for (int c = 0; c < chunks; c++) {
-            if (progress != null && !progress.onChunk(c, chunks)) throw new CancelledException();
-            long outStart = (long) c * genSize;
-            // O bloco começa "trim" amostras antes do trecho que será emitido.
-            source.read(outStart - trim, chunkLeft, chunkRight, chunkSize);
-            stft(chunkLeft, chunkRight, spec);
-            model.run(spec, specOut);
-            istftCenter(specOut, outLeft, outRight);
-            int count = (int) Math.min(genSize, totalFrames - outStart);
-            sink.write(outLeft, outRight, count);
+        final int chunks = chunkCount(totalFrames);
+        if (chunks == 0) return;
+        final float[][] in = {spec, new float[spec.length]};
+        final float[][] out = {specOut, new float[specOut.length]};
+        ExecutorService dsp = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "mdx-dsp");
+            t.setDaemon(true);
+            return t;
+        });
+        try {
+            prepare(0, source, in[0]);
+            for (int c = 0; c < chunks; c++) {
+                if (progress != null && !progress.onChunk(c, chunks)) throw new CancelledException();
+                final int cur = c;
+                Future<Void> background = dsp.submit(() -> {
+                    if (cur > 0) finish(cur - 1, out[(cur - 1) % 2], totalFrames, sink);
+                    if (cur + 1 < chunks) prepare(cur + 1, source, in[(cur + 1) % 2]);
+                    return null;
+                });
+                Exception modelError = null;
+                try {
+                    model.run(in[cur % 2], out[cur % 2]);
+                } catch (Exception e) {
+                    modelError = e;
+                }
+                awaitQuietly(background);
+                if (modelError != null) throw modelError;
+            }
+            finish(chunks - 1, out[(chunks - 1) % 2], totalFrames, sink);
+        } finally {
+            dsp.shutdownNow();
         }
         if (progress != null) progress.onChunk(chunks, chunks);
+    }
+
+    /** Lê o bloco {@code c} (com {@code trim} de margem antes) e calcula o espectrograma. */
+    private void prepare(int c, Source source, float[] target) throws IOException {
+        long outStart = (long) c * genSize;
+        source.read(outStart - trim, chunkLeft, chunkRight, chunkSize);
+        stft(chunkLeft, chunkRight, target);
+    }
+
+    /** ISTFT do bloco {@code c} e entrega do miolo ao sink. */
+    private void finish(int c, float[] modelOutput, long totalFrames, Sink sink) throws IOException {
+        istftCenter(modelOutput, outLeft, outRight);
+        long outStart = (long) c * genSize;
+        int count = (int) Math.min(genSize, totalFrames - outStart);
+        sink.write(outLeft, outRight, count);
+    }
+
+    /** Espera a tarefa de apoio e repassa a exceção original dela (sem o ExecutionException). */
+    private static void awaitQuietly(Future<Void> future) throws Exception {
+        try {
+            future.get();
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Exception) throw (Exception) cause;
+            if (cause instanceof Error) throw (Error) cause;
+            throw e;
+        }
     }
 
     /** Espectrograma de um bloco de {@code chunkSize} amostras (equivale ao torch.stft). */

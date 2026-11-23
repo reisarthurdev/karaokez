@@ -7,6 +7,7 @@ import com.reisarthurdev.karaokez.data.db.KaraokeDatabase
 import com.reisarthurdev.karaokez.data.lyrics.LyricsRepository
 import com.reisarthurdev.karaokez.data.youtube.YouTubeRepository
 import com.reisarthurdev.karaokez.player.PlayerConnection
+import com.reisarthurdev.karaokez.separation.AcceleratorTuner
 import com.reisarthurdev.karaokez.separation.ModelManager
 import com.reisarthurdev.karaokez.tools.ToolsManager
 import com.reisarthurdev.karaokez.work.ProcessingScheduler
@@ -38,6 +39,7 @@ class AppContainer(val context: Context) {
     val youtube = YouTubeRepository(okHttp, tools)
     val lyrics = LyricsRepository(okHttp)
     val models = ModelManager(context, okHttp)
+    val accelerators = AcceleratorTuner(context)
     val scheduler = ProcessingScheduler(context, tracks)
     val player = PlayerConnection(context)
 

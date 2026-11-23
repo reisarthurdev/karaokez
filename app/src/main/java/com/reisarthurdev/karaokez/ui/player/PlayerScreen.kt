@@ -7,6 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -91,10 +94,10 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             PlayerBackground(track, colors)
 
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                Header(track, onBack, onLyricsMenu = { showLyricsMenu = true })
-
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+            // Os blocos são os mesmos nas duas orientações; só muda a disposição.
+            val header: @Composable () -> Unit = { Header(track, onBack, onLyricsMenu = { showLyricsMenu = true }) }
+            val lyricsArea: @Composable (Modifier) -> Unit = { modifier ->
+                Box(modifier) {
                     val content = lyrics
                     val current = track
                     when {
@@ -110,7 +113,8 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                         else -> PlainLyrics(content.lines)
                     }
                 }
-
+            }
+            val controls: @Composable () -> Unit = {
                 Controls(
                     isPlaying = playback.isPlaying,
                     durationMs = playback.durationMs.takeIf { it > 0 } ?: track?.durationMs ?: 0L,
@@ -119,6 +123,38 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                     onSeek = viewModel::seekTo,
                     onSeekBy = viewModel::seekBy,
                 )
+            }
+
+            BoxWithConstraints(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().displayCutoutPadding(),
+            ) {
+                if (maxWidth > maxHeight) {
+                    // Horizontal: capa, título e controles à esquerda; letra ocupando a direita.
+                    Row(Modifier.fillMaxSize()) {
+                        Column(
+                            Modifier.weight(0.42f).fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            header()
+                            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+                                Artwork(
+                                    track?.thumbnailPath,
+                                    track?.thumbnailUrl,
+                                    RoundedCornerShape(16.dp),
+                                    size = minOf(maxHeight * 0.38f, 220.dp),
+                                )
+                            }
+                            controls()
+                        }
+                        lyricsArea(Modifier.weight(0.58f).fillMaxHeight())
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        header()
+                        lyricsArea(Modifier.weight(1f).fillMaxWidth())
+                        controls()
+                    }
+                }
             }
         }
 
