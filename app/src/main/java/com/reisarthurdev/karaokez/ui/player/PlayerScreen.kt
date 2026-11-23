@@ -128,7 +128,9 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
             BoxWithConstraints(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().displayCutoutPadding(),
             ) {
-                if (maxWidth > maxHeight) {
+                val landscape = maxWidth > maxHeight
+                val landscapeArtSize = minOf(maxHeight * 0.38f, 220.dp)
+                if (landscape) {
                     // Horizontal: capa, título e controles à esquerda; letra ocupando a direita.
                     Row(Modifier.fillMaxSize()) {
                         Column(
@@ -141,7 +143,7 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                                     track?.thumbnailPath,
                                     track?.thumbnailUrl,
                                     RoundedCornerShape(16.dp),
-                                    size = minOf(maxHeight * 0.38f, 220.dp),
+                                    size = landscapeArtSize,
                                 )
                             }
                             controls()

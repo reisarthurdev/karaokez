@@ -31,7 +31,7 @@ enum class Accelerator {
         setInterOpNumThreads(1)
         setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
         // Lote fixo em 1: alguns aceleradores só aceitam formas estáticas.
-        addFreeDimensionOverrideByName("batch_size", 1)
+        setSymbolicDimensionValue("batch_size", 1)
         val threads = CpuInfo.performanceCores()
         when (this@Accelerator) {
             CPU -> setIntraOpNumThreads(threads)
