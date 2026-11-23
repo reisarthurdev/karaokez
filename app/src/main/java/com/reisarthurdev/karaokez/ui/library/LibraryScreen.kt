@@ -37,14 +37,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,8 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,6 +63,7 @@ import com.reisarthurdev.karaokez.separation.SeparationModel
 import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.Artwork
 import com.reisarthurdev.karaokez.ui.components.formatDuration
+import com.reisarthurdev.karaokez.ui.components.OverscrollBox
 import com.reisarthurdev.karaokez.update.UpdateDialog
 import com.reisarthurdev.karaokez.update.UpdateViewModel
 
@@ -77,7 +77,6 @@ fun LibraryScreen(
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
     val selectedModel by viewModel.selectedModel.collectAsStateWithLifecycle()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
     var showUpdates by remember { mutableStateOf(false) }
@@ -85,10 +84,10 @@ fun LibraryScreen(
     var pendingDelete by remember { mutableStateOf<TrackEntity?>(null) }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Karaokez") },
+            // Barra fixa, sem colapsar nem mudar de cor ao rolar.
+            TopAppBar(
+                title = { Text("karaokez", fontWeight = FontWeight.SemiBold) },
                 actions = {
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
@@ -114,7 +113,6 @@ fun LibraryScreen(
                         }
                     }
                 },
-                scrollBehavior = scrollBehavior,
             )
         },
         floatingActionButton = {
@@ -128,7 +126,7 @@ fun LibraryScreen(
         val list = items
         val update = updateState.available
         when {
-            list == null -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
+            list == null -> OverscrollBox(Modifier.padding(padding)) { CircularProgressIndicator() }
             list.isEmpty() && update == null -> EmptyLibrary(Modifier.padding(padding), onSearch)
             else -> LazyColumn(
                 contentPadding = PaddingValues(
@@ -245,7 +243,7 @@ private fun StatusLine(item: LibraryItem, onRetry: () -> Unit) {
             LinearProgressIndicator(progress = { animated }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(4.dp))
             Text(
-                "${progress.stage.label} • ${(progress.progress * 100).toInt()}%",
+                progress.description,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -300,8 +298,9 @@ private fun UpdateBanner(versionCode: Int, onClick: () -> Unit) {
 
 @Composable
 private fun EmptyLibrary(modifier: Modifier, onSearch: () -> Unit) {
+    OverscrollBox(modifier) {
     Column(
-        modifier = modifier.fillMaxSize().padding(32.dp),
+        modifier = Modifier.padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -317,6 +316,7 @@ private fun EmptyLibrary(modifier: Modifier, onSearch: () -> Unit) {
         )
         Spacer(Modifier.height(24.dp))
         TextButton(onClick = onSearch) { Text("Buscar música") }
+    }
     }
 }
 

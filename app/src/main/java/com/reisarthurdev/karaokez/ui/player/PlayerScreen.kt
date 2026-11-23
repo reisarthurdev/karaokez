@@ -72,6 +72,7 @@ import com.reisarthurdev.karaokez.data.db.TrackStatus
 import com.reisarthurdev.karaokez.data.lyrics.LrcLibTrack
 import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.Artwork
+import com.reisarthurdev.karaokez.ui.components.OverscrollBox
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import java.io.File
 import java.util.Locale
@@ -242,27 +243,29 @@ private fun Controls(
 
 @Composable
 private fun NoLyrics(onSearch: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text("Letra não encontrada", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Tente buscar manualmente com outro título ou artista.",
-            color = Color.White.copy(alpha = 0.7f),
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(20.dp))
-        FilledTonalButton(onClick = onSearch) {
-            Icon(Icons.Filled.Search, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Buscar letra")
+    OverscrollBox {
+        Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Letra não encontrada", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Tente buscar manualmente com outro título ou artista.",
+                color = Color.White.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            FilledTonalButton(onClick = onSearch) {
+                Icon(Icons.Filled.Search, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Buscar letra")
+            }
         }
     }
 }
 
 @Composable
 private fun CenterMessage(text: String) {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
+    OverscrollBox {
+        Text(text, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp))
     }
 }
 

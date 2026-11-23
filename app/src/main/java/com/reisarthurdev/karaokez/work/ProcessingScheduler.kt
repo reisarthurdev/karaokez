@@ -13,7 +13,9 @@ import com.reisarthurdev.karaokez.data.youtube.SongResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-data class ProcessingProgress(val stage: Stage, val progress: Float)
+data class ProcessingProgress(val stage: Stage, val progress: Float, val etaSec: Long = -1) {
+    val description: String get() = KaraokeWorker.describe(stage, progress, etaSec)
+}
 
 /** Agenda o processamento das músicas (o worker garante uma por vez). */
 class ProcessingScheduler(context: Context, private val tracks: TrackRepository) {
@@ -44,7 +46,11 @@ class ProcessingScheduler(context: Context, private val tracks: TrackRepository)
                 val stage = info.progress.getString(KaraokeWorker.KEY_STAGE)
                     ?.let { name -> Stage.entries.firstOrNull { it.name == name } }
                     ?.takeIf { info.state == WorkInfo.State.RUNNING } ?: Stage.QUEUED
-                videoId to ProcessingProgress(stage, info.progress.getFloat(KaraokeWorker.KEY_PROGRESS, 0f))
+                videoId to ProcessingProgress(
+                    stage = stage,
+                    progress = info.progress.getFloat(KaraokeWorker.KEY_PROGRESS, 0f),
+                    etaSec = info.progress.getLong(KaraokeWorker.KEY_ETA, -1L),
+                )
             }.toMap()
         }
 

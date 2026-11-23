@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -155,14 +156,32 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 
     private var lastReport = 0L
+    private var currentStage: Stage? = null
+    private var stageStartedAt = 0L
 
+    /**
+     * Publica o progresso para a UI (WorkManager) e para a notificação, no máximo 1x/s
+     * (o Android descarta atualizações de notificação muito frequentes).
+     */
     private suspend fun report(title: String, stage: Stage, fraction: Float) {
-        val now = System.currentTimeMillis()
-        if (now - lastReport < 400 && fraction < 1f) return
+        val now = SystemClock.elapsedRealtime()
+        if (stage != currentStage) {
+            currentStage = stage
+            stageStartedAt = now
+        } else if (now - lastReport < REPORT_INTERVAL_MS && fraction < 1f) {
+            return
+        }
         lastReport = now
         val overall = overallProgress(stage, fraction)
-        setProgress(workDataOf(KEY_STAGE to stage.name, KEY_PROGRESS to overall))
-        runCatching { setForeground(foregroundInfo(title, stage, overall)) }
+        // Estimativa só na separação (é a etapa longa e de ritmo constante).
+        val etaSec = if (stage == Stage.SEPARATING && fraction >= 0.03f) {
+            ((now - stageStartedAt) / fraction * (1 - fraction) / 1000).toLong()
+        } else {
+            -1L
+        }
+        setProgress(workDataOf(KEY_STAGE to stage.name, KEY_PROGRESS to overall, KEY_ETA to etaSec))
+        val info = foregroundInfo(title, stage, overall, etaSec)
+        runCatching { setForeground(info) }
     }
 
     private fun downloadThumbnail(url: String?, dir: File): File? {
@@ -177,7 +196,7 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         }.getOrNull()
     }
 
-    private fun foregroundInfo(title: String, stage: Stage, progress: Float): ForegroundInfo {
+    private fun foregroundInfo(title: String, stage: Stage, progress: Float, etaSec: Long = -1): ForegroundInfo {
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
@@ -187,8 +206,9 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText(stage.label)
+            .setContentText(describe(stage, progress, etaSec))
             .setProgress(1000, (progress * 1000).toInt(), stage == Stage.QUEUED)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -201,7 +221,7 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo =
-        foregroundInfo(inputData.getString(KEY_TITLE) ?: "Karaokez", Stage.QUEUED, 0f)
+        foregroundInfo(inputData.getString(KEY_TITLE) ?: "karaokez", Stage.QUEUED, 0f)
 
     private fun friendlyError(e: Throwable): String = when (e) {
         is ReCaptchaException -> "O YouTube pediu verificação (captcha). Tente mais tarde."
@@ -220,6 +240,20 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         const val KEY_STAGE = "stage"
         const val KEY_PROGRESS = "progress"
         private const val CHANNEL_ID = "processing"
+
+        const val KEY_ETA = "eta"
+        private const val REPORT_INTERVAL_MS = 1_000L
+
+        /** "Separando a voz • 42% • ~2 min", usado na notificação e na biblioteca. */
+        fun describe(stage: Stage, overall: Float, etaSec: Long): String = buildString {
+            append(stage.label)
+            if (stage != Stage.QUEUED) append(" • ${(overall * 100).toInt()}%")
+            when {
+                etaSec < 0 -> Unit
+                etaSec < 60 -> append(" • ~${etaSec}s")
+                else -> append(" • ~${(etaSec + 30) / 60} min")
+            }
+        }
 
         fun overallProgress(stage: Stage, fraction: Float): Float {
             val before = Stage.entries.takeWhile { it != stage }.sumOf { it.weight.toDouble() }.toFloat()

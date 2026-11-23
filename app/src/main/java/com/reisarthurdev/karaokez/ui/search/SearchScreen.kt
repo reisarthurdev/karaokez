@@ -68,6 +68,7 @@ import com.reisarthurdev.karaokez.data.youtube.SongResult
 import com.reisarthurdev.karaokez.player.PreviewState
 import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.Artwork
+import com.reisarthurdev.karaokez.ui.components.OverscrollBox
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import kotlinx.coroutines.launch
 
@@ -139,10 +140,14 @@ fun SearchScreen(
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                state.error != null -> Message("Não deu pra buscar: ${state.error}", Modifier.align(Alignment.Center))
-                state.searched && state.results.isEmpty() -> Message("Nada encontrado.", Modifier.align(Alignment.Center))
-                else -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.navigationBarsPadding()) {
+                state.loading -> OverscrollBox { CircularProgressIndicator() }
+                state.error != null -> OverscrollBox { Message("Não deu pra buscar: ${state.error}") }
+                state.searched && state.results.isEmpty() -> OverscrollBox { Message("Nada encontrado.") }
+                else -> LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                ) {
                     items(state.results, key = { it.videoId }) { song ->
                         ResultRow(
                             song = song,
@@ -281,10 +286,10 @@ private fun ConfirmSheet(song: SongResult, existing: TrackEntity?, onCreate: () 
 }
 
 @Composable
-private fun Message(text: String, modifier: Modifier) {
+private fun Message(text: String) {
     Text(
         text,
-        modifier = modifier.padding(32.dp),
+        modifier = Modifier.padding(32.dp),
         textAlign = TextAlign.Center,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

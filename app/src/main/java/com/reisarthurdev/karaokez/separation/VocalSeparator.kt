@@ -17,15 +17,17 @@ class VocalSeparator(modelFile: File, private val model: SeparationModel) : Auto
         modelFile.absolutePath,
         OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            // Celulares big.LITTLE: usar todos os núcleos joga trabalho nos núcleos fracos e
-            // deixa tudo mais lento. 4 threads ≈ núcleos de performance.
-            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(1, 4))
+            // Só os núcleos de performance: threads nos núcleos fracos atrasam o conjunto todo.
+            setIntraOpNumThreads(CpuInfo.performanceCores())
+            setInterOpNumThreads(1)
+            setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
         },
     )
     private val inputName = session.inputNames.first()
     private val shape = longArrayOf(1, 4, model.dimF.toLong(), model.dimT.toLong())
 
     /**
+     * Escreve o instrumental em [encoder].
      * @param onProgress recebe 0..1; devolver false cancela.
      */
     fun separate(pcm: File, frames: Long, encoder: AacEncoder, onProgress: (Float) -> Boolean) {
@@ -54,13 +56,23 @@ class VocalSeparator(modelFile: File, private val model: SeparationModel) : Auto
             }
         }
 
-        processor.process(
-            frames,
-            source,
-            onnxModel,
-            { left, right, count -> encoder.write(left, right, count) },
-            { done, total -> onProgress(done.toFloat() / total) },
-        )
+        // O processador entrega os blocos em ordem; o contador diz de onde é cada amostra.
+        var written = 0L
+        val sink = MdxNetProcessor.Sink { left, right, count ->
+            if (model.outputsVocals) {
+                // Modelo de voz: instrumental = mistura - voz * compensação (conta do UVR).
+                val c = model.compensate
+                for (i in 0 until count) {
+                    val idx = ((written + i) * 2).toInt()
+                    left[i] = samples[idx] - left[i] * c
+                    right[i] = samples[idx + 1] - right[i] * c
+                }
+            }
+            encoder.write(left, right, count)
+            written += count
+        }
+
+        processor.process(frames, source, onnxModel, sink) { done, total -> onProgress(done.toFloat() / total) }
     }
 
     override fun close() {

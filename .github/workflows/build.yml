@@ -65,7 +65,7 @@ jobs:
           gh release delete latest --yes --cleanup-tag || true
           # O título "build N" é o que o atualizador do app usa como versão.
           gh release create latest karaokez.apk \
-            --title "Karaokez build ${{ github.run_number }}" \
+            --title "karaokez build ${{ github.run_number }}" \
             --notes "$(git log -1 --pretty=%s) (${GITHUB_SHA::7})" \
             --target "$GITHUB_SHA" \
             --latest

@@ -64,7 +64,7 @@ fun UpdateDialog(viewModel: UpdateViewModel, onDismiss: () -> Unit) {
                 if (state.downloaded != null && !ApkInstaller.canInstall(context)) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Libere \"instalar apps desconhecidos\" para o Karaokez e toque em Instalar de novo.",
+                        "Libere \"instalar apps desconhecidos\" para o karaokez e toque em Instalar de novo.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
