@@ -1,24 +1,12 @@
 package com.reisarthurdev.karaokez.data.youtube
 
+import com.reisarthurdev.karaokez.tools.ToolsManager
+import com.reisarthurdev.karaokez.ytapi.AudioStreamInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import org.schabi.newpipe.extractor.InfoItem
-import org.schabi.newpipe.extractor.MediaFormat
-import org.schabi.newpipe.extractor.NewPipe
-import org.schabi.newpipe.extractor.Page
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.localization.ContentCountry
-import org.schabi.newpipe.extractor.localization.Localization
-import org.schabi.newpipe.extractor.search.SearchInfo
-import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
-import org.schabi.newpipe.extractor.stream.AudioStream
-import org.schabi.newpipe.extractor.stream.AudioTrackType
-import org.schabi.newpipe.extractor.stream.DeliveryMethod
-import org.schabi.newpipe.extractor.stream.StreamInfo
-import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.io.File
 import java.io.IOException
 
@@ -30,48 +18,39 @@ data class SongResult(
     val thumbnailUrl: String?,
 )
 
-data class SearchPage(val items: List<SongResult>, val next: Page?)
+/** [next] é opaco (objeto do plugin); só serve para pedir a página seguinte. */
+data class SearchPage(val items: List<SongResult>, val next: Any?)
 
-enum class SearchMode(val contentFilter: String) {
-    SONGS(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS),
-    VIDEOS(YoutubeSearchQueryHandlerFactory.VIDEOS),
-}
+enum class SearchMode { SONGS, VIDEOS }
 
 /**
- * Busca e download de áudio via InnerTube (a API interna do YouTube / YouTube Music),
- * usando o NewPipeExtractor. A YouTube Data API v3 não serve aqui: ela exige chave e não
- * entrega o stream de áudio.
+ * Busca e download de áudio via InnerTube (a API interna do YouTube / YouTube Music). A parte
+ * que conversa com o YouTube é o plugin NewPipeExtractor (atualizável, ver [ToolsManager]);
+ * aqui fica só a lógica do app: escolher o stream e baixar.
  */
-class YouTubeRepository(private val client: OkHttpClient) {
-    private val service = ServiceList.YouTube
+class YouTubeRepository(private val client: OkHttpClient, private val tools: ToolsManager) {
 
-    init {
-        NewPipe.init(NewPipeDownloader(client), Localization("pt", "BR"), ContentCountry("BR"))
-    }
-
-    suspend fun search(query: String, mode: SearchMode, page: Page? = null): SearchPage =
+    suspend fun search(query: String, mode: SearchMode, page: Any? = null): SearchPage =
         withContext(Dispatchers.IO) {
-            val handler = service.searchQHFactory.fromQuery(query, listOf(mode.contentFilter), "")
-            val (items, next) = if (page == null) {
-                val info = SearchInfo.getInfo(service, handler)
-                info.relatedItems to info.nextPage
-            } else {
-                val more = SearchInfo.getMoreItems(service, handler, page)
-                more.items to more.nextPage
-            }
+            val result = tools.backend().search(query, mode == SearchMode.SONGS, page)
             SearchPage(
-                items = items.mapNotNull { it.toSongResult() },
-                next = next?.takeIf { Page.isValid(it) },
+                items = result.items.map {
+                    SongResult(it.videoId, it.title, it.artist, it.durationSec, it.thumbnailUrl)
+                },
+                next = result.nextPage,
             )
         }
 
     /** Streams de áudio do vídeo, do melhor para o pior (usado no download e na prévia). */
-    suspend fun audioStreams(videoId: String): List<AudioStream> = withContext(Dispatchers.IO) {
-        val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
-        rankAudioStreams(info.audioStreams).ifEmpty {
+    suspend fun audioStreams(videoId: String): List<AudioStreamInfo> = withContext(Dispatchers.IO) {
+        rankAudioStreams(tools.backend().audioStreams(videoId)).ifEmpty {
             throw IOException("Nenhum stream de áudio disponível para este vídeo")
         }
     }
+
+    /** User-Agent exigido pela URL de stream (síncrono: o plugin já está carregado nessa hora). */
+    fun userAgentFor(url: String): String =
+        tools.loadedBackend()?.userAgentFor(url) ?: YouTubeStreams.BROWSER_USER_AGENT
 
     /**
      * Baixa a melhor trilha de áudio do vídeo para [target]. Se o YouTube recusar um stream
@@ -81,13 +60,13 @@ class YouTubeRepository(private val client: OkHttpClient) {
         videoId: String,
         target: File,
         onProgress: suspend (Float) -> Unit,
-    ): MediaFormat? = withContext(Dispatchers.IO) {
+    ): Unit = withContext(Dispatchers.IO) {
         var lastError: IOException? = null
         repeat(EXTRACTION_ATTEMPTS) {
             for (stream in audioStreams(videoId)) {
                 try {
-                    downloadRanged(stream.content, target, onProgress)
-                    return@withContext stream.format
+                    downloadRanged(stream.url, target, onProgress)
+                    return@withContext
                 } catch (e: HttpStatusException) {
                     if (e.code != 403 && e.code != 410) throw e
                     lastError = e
@@ -98,11 +77,10 @@ class YouTubeRepository(private val client: OkHttpClient) {
     }
 
     /** Prefere M4A/AAC (44.1 kHz, que é a taxa do modelo) com maior bitrate e faixa original. */
-    private fun rankAudioStreams(streams: List<AudioStream>): List<AudioStream> {
-        val progressive = streams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-        val original = progressive.filter { it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL }
-        return original.ifEmpty { progressive }.sortedWith(
-            compareByDescending<AudioStream> { it.format == MediaFormat.M4A }
+    private fun rankAudioStreams(streams: List<AudioStreamInfo>): List<AudioStreamInfo> {
+        val original = streams.filter { it.original }
+        return original.ifEmpty { streams }.sortedWith(
+            compareByDescending<AudioStreamInfo> { it.format == "m4a" }
                 .thenByDescending { it.averageBitrate },
         )
     }
@@ -113,6 +91,7 @@ class YouTubeRepository(private val client: OkHttpClient) {
      */
     private suspend fun downloadRanged(url: String, target: File, onProgress: suspend (Float) -> Unit) {
         val total = YouTubeStreams.contentLength(url)
+        val userAgent = userAgentFor(url)
         target.parentFile?.mkdirs()
         var position = 0L
         var requestNumber = 0
@@ -120,7 +99,7 @@ class YouTubeRepository(private val client: OkHttpClient) {
             while (total == null || position < total) {
                 currentCoroutineContext().ensureActive()
                 val end = position + CHUNK_BYTES - 1
-                val request = YouTubeStreams.request(url, requestNumber++)
+                val request = YouTubeStreams.request(url, requestNumber++, userAgent)
                     .header("Range", "bytes=$position-${if (total != null) minOf(end, total - 1) else end}")
                     .build()
                 val received = client.newCall(request).execute().use { response ->
@@ -135,24 +114,6 @@ class YouTubeRepository(private val client: OkHttpClient) {
             }
         }
         if (position == 0L) throw IOException("Download do áudio veio vazio")
-    }
-
-    private fun InfoItem.toSongResult(): SongResult? {
-        if (this !is StreamInfoItem) return null
-        val id = runCatching { service.streamLHFactory.getId(url) }.getOrNull() ?: return null
-        return SongResult(
-            videoId = id,
-            title = name,
-            artist = uploaderName.orEmpty().removeSuffix(" - Topic"),
-            durationSec = duration,
-            thumbnailUrl = bestThumbnail(),
-        )
-    }
-
-    private fun StreamInfoItem.bestThumbnail(): String? {
-        val url = thumbnails.maxByOrNull { it.height }?.url ?: return null
-        // Capas do YouTube Music vêm minúsculas (=w60-h60); pede uma versão grande.
-        return url.replace(Regex("=w\\d+-h\\d+"), "=w720-h720")
     }
 
     private companion object {

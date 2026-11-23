@@ -68,7 +68,7 @@ class PreviewPlayer(
                 .setUri(YouTubeStreams.withRequestNumber(url, requestNumber.getAndIncrement()))
                 .setHttpMethod(DataSpec.HTTP_METHOD_POST)
                 .setHttpBody(YouTubeStreams.POST_BODY)
-                .setHttpRequestHeaders(spec.httpRequestHeaders + YouTubeStreams.headers(url))
+                .setHttpRequestHeaders(spec.httpRequestHeaders + YouTubeStreams.headers(youtube.userAgentFor(url)))
                 .build()
         }
         return ExoPlayer.Builder(appContext)
@@ -111,7 +111,7 @@ class PreviewPlayer(
             val durationMs = song.durationSec * 1000
             clipStartMs = if (durationMs > MIN_DURATION_FOR_OFFSET_MS) durationMs / 3 else 0L
             val item = MediaItem.Builder()
-                .setUri(stream.content)
+                .setUri(stream.url)
                 .setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(clipStartMs)

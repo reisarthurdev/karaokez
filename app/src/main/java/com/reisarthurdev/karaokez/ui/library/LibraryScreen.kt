@@ -26,10 +26,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -64,22 +60,21 @@ import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.Artwork
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import com.reisarthurdev.karaokez.ui.components.OverscrollBox
-import com.reisarthurdev.karaokez.update.UpdateDialog
-import com.reisarthurdev.karaokez.update.UpdateViewModel
+import com.reisarthurdev.karaokez.tools.ToolsDialog
+import com.reisarthurdev.karaokez.tools.ToolsViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
-    updateViewModel: UpdateViewModel,
+    toolsViewModel: ToolsViewModel,
     onSearch: () -> Unit,
     onOpen: (TrackEntity) -> Unit,
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
     val selectedModel by viewModel.selectedModel.collectAsStateWithLifecycle()
-    val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
-    var showUpdates by remember { mutableStateOf(false) }
+    var showTools by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<TrackEntity?>(null) }
 
@@ -91,9 +86,7 @@ fun LibraryScreen(
                 actions = {
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            BadgedBox(badge = { if (updateState.available != null) Badge() }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
-                            }
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
@@ -102,12 +95,11 @@ fun LibraryScreen(
                                 onClick = { menuOpen = false; showSettings = true },
                             )
                             DropdownMenuItem(
-                                text = { Text(if (updateState.available != null) "Atualização disponível" else "Verificar atualizações") },
+                                text = { Text("Atualizar ferramentas") },
                                 leadingIcon = { Icon(Icons.Filled.Refresh, null) },
                                 onClick = {
                                     menuOpen = false
-                                    if (updateState.available == null) updateViewModel.check()
-                                    showUpdates = true
+                                    showTools = true
                                 },
                             )
                         }
@@ -124,21 +116,15 @@ fun LibraryScreen(
         },
     ) { padding ->
         val list = items
-        val update = updateState.available
         when {
             list == null -> OverscrollBox(Modifier.padding(padding)) { CircularProgressIndicator() }
-            list.isEmpty() && update == null -> EmptyLibrary(Modifier.padding(padding), onSearch)
+            list.isEmpty() -> EmptyLibrary(Modifier.padding(padding), onSearch)
             else -> LazyColumn(
                 contentPadding = PaddingValues(
                     top = padding.calculateTopPadding(),
                     bottom = padding.calculateBottomPadding() + 96.dp,
                 ),
             ) {
-                if (update != null) {
-                    item(key = "update") {
-                        UpdateBanner(update.versionCode, onClick = { showUpdates = true })
-                    }
-                }
                 items(list, key = { it.track.videoId }) { item ->
                     LibraryRow(
                         item = item,
@@ -152,8 +138,8 @@ fun LibraryScreen(
         }
     }
 
-    if (showUpdates) {
-        UpdateDialog(updateViewModel, onDismiss = { showUpdates = false })
+    if (showTools) {
+        ToolsDialog(toolsViewModel, onDismiss = { showTools = false })
     }
 
     if (showSettings) {
@@ -267,32 +253,6 @@ private fun StatusLine(item: LibraryItem, onRetry: () -> Unit) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-@Composable
-private fun UpdateBanner(versionCode: Int, onClick: () -> Unit) {
-    ElevatedCard(
-        onClick = onClick,
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Refresh, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Nova versão disponível",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Text(
-                    "Build $versionCode • toque para atualizar",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-        }
     }
 }
 

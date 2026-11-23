@@ -15,5 +15,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Karaokez"
-include(":app")
+rootProject.name = "karaokez"
+include(":app", ":youtube-api", ":youtube-plugin")

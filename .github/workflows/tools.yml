@@ -1,0 +1,76 @@
+name: Ferramentas (NewPipe)
+
+# Publica o plugin do YouTube (NewPipeExtractor) na release "tools", que o botão
+# "Atualizar ferramentas" do app baixa. Roda todo dia e só compila se saiu versão nova.
+on:
+  schedule:
+    - cron: "17 10 * * *" # 07:17 em Brasília
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Publicar mesmo sem versão nova"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "youtube-plugin/**"
+      - "youtube-api/**"
+      - ".github/workflows/tools.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tools
+  cancel-in-progress: false
+
+jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Ver se há versão nova
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NEWPIPE=$(.github/scripts/latest-newpipe.sh)
+          API=$(grep -oP 'int API_VERSION = \K\d+' youtube-api/src/main/java/com/reisarthurdev/karaokez/ytapi/YouTubeBackend.java)
+          TITLE="newpipe $NEWPIPE (api $API)"
+          CURRENT=$(gh release view tools --json name -q .name 2>/dev/null || echo "nenhuma")
+          echo "Atual: $CURRENT | Disponível: $TITLE"
+          echo "newpipe=$NEWPIPE" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+          if [ "$CURRENT" != "$TITLE" ] || [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.force }}" = "true" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v5
+        if: steps.version.outputs.build == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.version.outputs.build == 'true'
+
+      - name: Compilar plugin
+        if: steps.version.outputs.build == 'true'
+        run: |
+          ./gradlew :youtube-plugin:assembleRelease -PnewpipeVersion="${{ steps.version.outputs.newpipe }}" --stacktrace
+          cp youtube-plugin/build/outputs/apk/release/youtube-plugin-release.apk youtube-plugin.apk
+
+      # O título "newpipe vX.Y.Z (api N)" é o que o app lê para saber a versão.
+      - name: Publicar release tools
+        if: steps.version.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete tools --yes --cleanup-tag || true
+          gh release create tools youtube-plugin.apk \
+            --title "${{ steps.version.outputs.title }}" \
+            --notes "Plugin do YouTube para o botão Atualizar ferramentas do app." \
+            --target "$GITHUB_SHA" \
+            --latest=false

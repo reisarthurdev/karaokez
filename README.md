@@ -1,4 +1,4 @@
-# Karaokez
+# karaokez
 
 App Android (Material You) que transforma qualquer música do YouTube em karaokê:
 
@@ -12,10 +12,14 @@ App Android (Material You) que transforma qualquer música do YouTube em karaok�
 Cada push na `main` compila o app no GitHub Actions e publica o APK na release [`latest`](../../releases/tag/latest).
 Link direto: `https://github.com/reisarthurdev/karaokez/releases/latest/download/karaokez.apk`
 
-### Atualizar pelo app
+### Atualizar ferramentas (NewPipe)
 
-Menu (⋮) da biblioteca → **Verificar atualizações**. O app também verifica sozinho ao abrir e mostra um aviso quando há build novo.
-Como o repo é privado, o app pede um token fine-grained do GitHub só com **Contents: Read-only** no repo `karaokez`.
+A parte que conversa com o YouTube (NewPipeExtractor) fica num plugin separado (`youtube-plugin/`), carregado pelo app em tempo de execução. Quando o YouTube muda algo e a busca/download quebra:
+
+- o workflow **Ferramentas (NewPipe)** confere todo dia se saiu versão nova do NewPipeExtractor e publica o plugin na release `tools`;
+- no app, **⋮ → Atualizar ferramentas** baixa e troca o plugin, sem reinstalar.
+
+Como o repo é privado, o app pede uma vez um token fine-grained do GitHub só com **Contents: Read-only** no repo `karaokez`.
 
 ### Assinatura fixa (recomendado)
 

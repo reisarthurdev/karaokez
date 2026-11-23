@@ -18,6 +18,8 @@ import com.reisarthurdev.karaokez.KaraokezApp
 import com.reisarthurdev.karaokez.MainActivity
 import com.reisarthurdev.karaokez.R
 import com.reisarthurdev.karaokez.data.db.TrackEntity
+import com.reisarthurdev.karaokez.data.youtube.HttpStatusException
+import com.reisarthurdev.karaokez.ytapi.BackendException
 import com.reisarthurdev.karaokez.dsp.MdxNetProcessor
 import com.reisarthurdev.karaokez.separation.AacEncoder
 import com.reisarthurdev.karaokez.separation.AudioDecoder
@@ -30,9 +32,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
-import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
-import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
-import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import java.io.File
 import java.io.IOException
 import java.net.UnknownHostException
@@ -224,9 +223,14 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         foregroundInfo(inputData.getString(KEY_TITLE) ?: "karaokez", Stage.QUEUED, 0f)
 
     private fun friendlyError(e: Throwable): String = when (e) {
-        is ReCaptchaException -> "O YouTube pediu verificação (captcha). Tente mais tarde."
-        is AgeRestrictedContentException -> "Vídeo com restrição de idade."
-        is ContentNotAvailableException -> "Vídeo indisponível."
+        is BackendException -> when (e.kind) {
+            BackendException.Kind.CAPTCHA -> "O YouTube pediu verificação (captcha). Tente mais tarde."
+            BackendException.Kind.AGE_RESTRICTED -> "Vídeo com restrição de idade."
+            BackendException.Kind.UNAVAILABLE -> "Vídeo indisponível."
+            else -> "${e.message ?: "Erro no YouTube"}. $UPDATE_TOOLS_HINT"
+        }
+        // 403 em todos os streams costuma ser mudança no YouTube: NewPipe novo resolve.
+        is HttpStatusException -> "${e.message}. $UPDATE_TOOLS_HINT"
         is UnknownHostException -> "Sem conexão com a internet."
         is OutOfMemoryError -> "Memória insuficiente para processar esta música."
         is IOException -> e.message ?: "Erro de rede."
@@ -242,6 +246,7 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val CHANNEL_ID = "processing"
 
         const val KEY_ETA = "eta"
+        private const val UPDATE_TOOLS_HINT = "Tente ⋮ → Atualizar ferramentas"
         private const val REPORT_INTERVAL_MS = 1_000L
 
         /** "Separando a voz • 42% • ~2 min", usado na notificação e na biblioteca. */

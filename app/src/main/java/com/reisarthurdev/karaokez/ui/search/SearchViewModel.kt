@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.schabi.newpipe.extractor.Page
 
 data class SearchUiState(
     val query: String = "",
@@ -27,7 +26,7 @@ data class SearchUiState(
     val loadingMore: Boolean = false,
     val error: String? = null,
     val searched: Boolean = false,
-    internal val nextPage: Page? = null,
+    internal val nextPage: Any? = null,
 ) {
     val canLoadMore: Boolean get() = nextPage != null && !loading && !loadingMore
 }

@@ -63,6 +63,10 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        noCompress += "apk" // o plugin é copiado dos assets por stream; sem compressão é mais rápido
+    }
+
     packaging {
         resources {
             excludes += listOf(
@@ -113,5 +117,26 @@ dependencies {
     implementation(libs.kotlinx.coroutines.guava)
 
     implementation(libs.onnxruntime.android)
-    implementation(libs.newpipe.extractor)
+    implementation(project(":youtube-api"))
 }
+
+// ---------------------------------------------------------------------------------------------
+// Plugin do YouTube embutido nos assets: o app funciona offline desde a primeira abertura e o
+// botão "Atualizar ferramentas" só troca por uma versão mais nova (ver ToolsManager).
+// ---------------------------------------------------------------------------------------------
+val newpipeVersion: String = providers.gradleProperty("newpipeVersion").getOrElse(libs.versions.newpipe.get())
+val toolsAssetsDir = layout.buildDirectory.dir("generated/toolsAssets")
+
+val bundleYoutubePlugin by tasks.registering(Copy::class) {
+    dependsOn(":youtube-plugin:assembleRelease")
+    from(project(":youtube-plugin").layout.buildDirectory.file("outputs/apk/release/youtube-plugin-release.apk"))
+    rename { "youtube-plugin.apk" }
+    into(toolsAssetsDir.map { it.dir("tools") })
+    val version = newpipeVersion
+    val versionFile = toolsAssetsDir.map { it.file("tools/youtube-plugin.version") }
+    inputs.property("newpipeVersion", version)
+    doLast { versionFile.get().asFile.writeText(version) }
+}
+
+android.sourceSets.getByName("main").assets.srcDir(toolsAssetsDir)
+tasks.named("preBuild") { dependsOn(bundleYoutubePlugin) }

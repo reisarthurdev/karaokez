@@ -30,7 +30,7 @@ import com.reisarthurdev.karaokez.ui.player.PlayerViewModel
 import com.reisarthurdev.karaokez.ui.search.SearchScreen
 import com.reisarthurdev.karaokez.ui.search.SearchViewModel
 import com.reisarthurdev.karaokez.ui.theme.KaraokezTheme
-import com.reisarthurdev.karaokez.update.UpdateViewModel
+import com.reisarthurdev.karaokez.tools.ToolsViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,13 +58,12 @@ private object Routes {
 @Composable
 private fun KaraokezNavHost(container: AppContainer) {
     val nav = rememberNavController()
-    // Escopo da Activity: verifica atualização uma vez por abertura do app.
-    val updateViewModel = viewModel { UpdateViewModel(container.updates) }
+    val toolsViewModel = viewModel { ToolsViewModel(container.tools) }
     NavHost(navController = nav, startDestination = Routes.LIBRARY) {
         composable(Routes.LIBRARY) {
             LibraryScreen(
                 viewModel = viewModel { LibraryViewModel(container) },
-                updateViewModel = updateViewModel,
+                toolsViewModel = toolsViewModel,
                 onSearch = { nav.navigate(Routes.SEARCH) },
                 onOpen = { nav.navigate(Routes.player(it.videoId)) },
             )
