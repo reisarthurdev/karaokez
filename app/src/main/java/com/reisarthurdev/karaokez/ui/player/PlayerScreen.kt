@@ -1,0 +1,364 @@
+package com.reisarthurdev.karaokez.ui.player
+
+import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.reisarthurdev.karaokez.data.db.TrackEntity
+import com.reisarthurdev.karaokez.data.db.TrackStatus
+import com.reisarthurdev.karaokez.data.lyrics.LrcLibTrack
+import com.reisarthurdev.karaokez.ui.components.AppIcons
+import com.reisarthurdev.karaokez.ui.components.Artwork
+import com.reisarthurdev.karaokez.ui.components.formatDuration
+import java.io.File
+import java.util.Locale
+
+@Composable
+fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
+    val track by viewModel.track.collectAsStateWithLifecycle()
+    val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
+    val playback by viewModel.playback.collectAsStateWithLifecycle()
+    val colors by viewModel.colors.collectAsStateWithLifecycle()
+    var showLyricsMenu by remember { mutableStateOf(false) }
+    var showLyricsSearch by remember { mutableStateOf(false) }
+
+    // O player é sempre escuro, independente do tema do sistema (texto branco sobre a capa).
+    androidx.compose.material3.MaterialTheme(colorScheme = darkColorScheme(primary = Color.White, onPrimary = Color.Black)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            PlayerBackground(track, colors)
+
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Header(track, onBack, onLyricsMenu = { showLyricsMenu = true })
+
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val content = lyrics
+                    val current = track
+                    when {
+                        current == null || content == null -> Unit
+                        current.status != TrackStatus.READY -> CenterMessage("Esta música ainda não está pronta.")
+                        content.lines.isEmpty() -> NoLyrics(onSearch = { showLyricsSearch = true })
+                        content.synced -> SyncedLyrics(
+                            lines = content.lines,
+                            offsetMs = current.lyricsOffsetMs,
+                            positionMs = viewModel::positionMs,
+                            onSeek = viewModel::seekTo,
+                        )
+                        else -> PlainLyrics(content.lines)
+                    }
+                }
+
+                Controls(
+                    isPlaying = playback.isPlaying,
+                    durationMs = playback.durationMs.takeIf { it > 0 } ?: track?.durationMs ?: 0L,
+                    positionMs = viewModel::positionMs,
+                    onToggle = viewModel::togglePlay,
+                    onSeek = viewModel::seekTo,
+                    onSeekBy = viewModel::seekBy,
+                )
+            }
+        }
+
+        if (showLyricsMenu) {
+            LyricsMenuSheet(
+                offsetMs = track?.lyricsOffsetMs ?: 0L,
+                hasSyncedLyrics = lyrics?.synced == true,
+                onAdjust = { viewModel.adjustOffset(it) },
+                onSearch = {
+                    showLyricsMenu = false
+                    showLyricsSearch = true
+                },
+                onDismiss = { showLyricsMenu = false },
+            )
+        }
+        if (showLyricsSearch) {
+            LyricsSearchDialog(
+                viewModel = viewModel,
+                onDismiss = {
+                    showLyricsSearch = false
+                    viewModel.resetLyricsSearch()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerBackground(track: TrackEntity?, colors: BackgroundColors?) {
+    val top by animateColorAsState(colors?.top ?: Color(0xFF303030), tween(800), label = "top")
+    val bottom by animateColorAsState(colors?.bottom ?: Color(0xFF101010), tween(800), label = "bottom")
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(top, bottom))))
+    // Capa desfocada por cima do degradê (blur só existe no Android 12+).
+    val cover = track?.thumbnailPath?.let(::File)?.takeIf { it.exists() }
+    if (cover != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        AsyncImage(
+            model = cover,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = 0.55f }
+                .blur(90.dp),
+        )
+    }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.6f)))))
+}
+
+@Composable
+private fun Header(track: TrackEntity?, onBack: () -> Unit, onLyricsMenu: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White) }
+        Artwork(track?.thumbnailPath, track?.thumbnailUrl, RoundedCornerShape(8.dp), 44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(track?.title.orEmpty(), color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track?.artist.orEmpty(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+        }
+        IconButton(onClick = onLyricsMenu) { Icon(AppIcons.Lyrics, "Opções da letra", tint = Color.White) }
+    }
+}
+
+@Composable
+private fun Controls(
+    isPlaying: Boolean,
+    durationMs: Long,
+    positionMs: () -> Long,
+    onToggle: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onSeekBy: (Long) -> Unit,
+) {
+    var position by remember { mutableLongStateOf(0L) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) { while (true) withFrameMillis { if (!dragging) position = positionMs() } }
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
+        val fraction = if (durationMs > 0) (position.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+        Slider(
+            value = if (dragging) dragValue else fraction,
+            onValueChange = {
+                dragging = true
+                dragValue = it
+            },
+            onValueChangeFinished = {
+                onSeek((dragValue * durationMs).toLong())
+                dragging = false
+            },
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+            ),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            val shown = if (dragging) (dragValue * durationMs).toLong() else position
+            Text(formatDuration(shown), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+            Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onSeekBy(-5_000) }, modifier = Modifier.size(56.dp)) {
+                Icon(AppIcons.Rewind, "Voltar 5 segundos", tint = Color.White, modifier = Modifier.size(32.dp))
+            }
+            FilledIconButton(
+                onClick = onToggle,
+                modifier = Modifier.size(76.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color.Black),
+            ) {
+                Icon(
+                    if (isPlaying) AppIcons.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (isPlaying) "Pausar" else "Tocar",
+                    modifier = Modifier.size(38.dp),
+                )
+            }
+            IconButton(onClick = { onSeekBy(5_000) }, modifier = Modifier.size(56.dp)) {
+                Icon(AppIcons.Forward, "Avançar 5 segundos", tint = Color.White, modifier = Modifier.size(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoLyrics(onSearch: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text("Letra não encontrada", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Tente buscar manualmente com outro título ou artista.",
+            color = Color.White.copy(alpha = 0.7f),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(20.dp))
+        FilledTonalButton(onClick = onSearch) {
+            Icon(Icons.Filled.Search, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Buscar letra")
+        }
+    }
+}
+
+@Composable
+private fun CenterMessage(text: String) {
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LyricsMenuSheet(
+    offsetMs: Long,
+    hasSyncedLyrics: Boolean,
+    onAdjust: (Long) -> Unit,
+    onSearch: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
+            Text("Letra", style = MaterialTheme.typography.titleLarge)
+            if (hasSyncedLyrics) {
+                Spacer(Modifier.height(16.dp))
+                Text("Sincronia", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Se a letra está adiantada, use +. Se está atrasada, use −.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onAdjust(-250) }) { Text("−0,25s") }
+                    Text(
+                        String.format(Locale("pt", "BR"), "%+.2fs", offsetMs / 1000f),
+                        modifier = Modifier.weight(1f).clickable { onAdjust(0) },
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    OutlinedButton(onClick = { onAdjust(250) }) { Text("+0,25s") }
+                }
+                TextButton(onClick = { onAdjust(0) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Zerar") }
+            }
+            Spacer(Modifier.height(16.dp))
+            FilledTonalButton(onClick = onSearch, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Search, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Buscar outra letra")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricsSearchDialog(viewModel: PlayerViewModel, onDismiss: () -> Unit) {
+    val state by viewModel.lyricsSearch.collectAsStateWithLifecycle()
+    var query by remember { mutableStateOf(viewModel.defaultLyricsQuery()) }
+    LaunchedEffect(Unit) { viewModel.searchLyrics(query) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Buscar letra") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    label = { Text("Artista e música") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { viewModel.searchLyrics(query) }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().height(320.dp)) {
+                    when (val s = state) {
+                        LyricsSearchState.Idle -> Unit
+                        LyricsSearchState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        is LyricsSearchState.Error -> Text(s.message, Modifier.align(Alignment.Center))
+                        is LyricsSearchState.Results ->
+                            if (s.items.isEmpty()) {
+                                Text("Nada encontrado.", Modifier.align(Alignment.Center))
+                            } else {
+                                LazyColumn { items(s.items, key = { it.id }) { LyricsResultRow(it) { viewModel.applyLyrics(it); onDismiss() } } }
+                            }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { viewModel.searchLyrics(query) }) { Text("Buscar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Fechar") } },
+    )
+}
+
+@Composable
+private fun LyricsResultRow(item: LrcLibTrack, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
+        Text(item.trackName.orEmpty(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val details = listOfNotNull(
+            item.artistName,
+            item.duration?.let { formatDuration((it * 1000).toLong()) },
+            if (!item.syncedLyrics.isNullOrBlank()) "sincronizada" else "só texto",
+        ).joinToString(" • ")
+        Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}

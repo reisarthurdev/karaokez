@@ -1,0 +1,83 @@
+package com.reisarthurdev.karaokez.ui.search
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.reisarthurdev.karaokez.AppContainer
+import com.reisarthurdev.karaokez.data.db.TrackEntity
+import com.reisarthurdev.karaokez.data.youtube.SearchMode
+import com.reisarthurdev.karaokez.data.youtube.SongResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.schabi.newpipe.extractor.Page
+
+data class SearchUiState(
+    val query: String = "",
+    val mode: SearchMode = SearchMode.SONGS,
+    val results: List<SongResult> = emptyList(),
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val error: String? = null,
+    val searched: Boolean = false,
+    internal val nextPage: Page? = null,
+) {
+    val canLoadMore: Boolean get() = nextPage != null && !loading && !loadingMore
+}
+
+class SearchViewModel(private val container: AppContainer) : ViewModel() {
+    private val _state = MutableStateFlow(SearchUiState())
+    val state: StateFlow<SearchUiState> = _state.asStateFlow()
+
+    /** Músicas que já estão na biblioteca (para marcar nos resultados). */
+    val library: StateFlow<Map<String, TrackEntity>> = container.tracks.observeAll()
+        .map { tracks -> tracks.associateBy { it.videoId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    private var searchJob: Job? = null
+
+    fun onQueryChange(query: String) = _state.update { it.copy(query = query) }
+
+    fun onModeChange(mode: SearchMode) {
+        _state.update { it.copy(mode = mode) }
+        if (_state.value.searched) search()
+    }
+
+    fun search() {
+        val query = _state.value.query.trim()
+        if (query.isEmpty()) return
+        searchJob?.cancel()
+        _state.update { it.copy(loading = true, error = null, results = emptyList(), nextPage = null, searched = true) }
+        searchJob = viewModelScope.launch {
+            runCatching { container.youtube.search(query, _state.value.mode) }
+                .onSuccess { page -> _state.update { it.copy(results = page.items, nextPage = page.next, loading = false) } }
+                .onFailure { e -> _state.update { it.copy(loading = false, error = e.message ?: "Falha na busca") } }
+        }
+    }
+
+    fun loadMore() {
+        val current = _state.value
+        val page = current.nextPage ?: return
+        if (!current.canLoadMore) return
+        _state.update { it.copy(loadingMore = true) }
+        searchJob = viewModelScope.launch {
+            runCatching { container.youtube.search(current.query.trim(), current.mode, page) }
+                .onSuccess { more ->
+                    _state.update { s ->
+                        val known = s.results.mapTo(HashSet()) { it.videoId }
+                        s.copy(results = s.results + more.items.filter { it.videoId !in known }, nextPage = more.next, loadingMore = false)
+                    }
+                }
+                .onFailure { _state.update { it.copy(loadingMore = false, nextPage = null) } }
+        }
+    }
+
+    fun createKaraoke(song: SongResult) = viewModelScope.launch {
+        container.scheduler.enqueue(song)
+    }
+}
