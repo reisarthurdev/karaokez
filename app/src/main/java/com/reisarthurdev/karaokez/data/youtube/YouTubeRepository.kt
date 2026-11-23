@@ -5,8 +5,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
@@ -15,7 +13,6 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.search.SearchInfo
-import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.AudioTrackType
@@ -68,60 +65,67 @@ class YouTubeRepository(private val client: OkHttpClient) {
             )
         }
 
-    /** Baixa a melhor trilha de áudio do vídeo para [target]. Retorna o formato baixado. */
+    /** Streams de áudio do vídeo, do melhor para o pior (usado no download e na prévia). */
+    suspend fun audioStreams(videoId: String): List<AudioStream> = withContext(Dispatchers.IO) {
+        val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
+        rankAudioStreams(info.audioStreams).ifEmpty {
+            throw IOException("Nenhum stream de áudio disponível para este vídeo")
+        }
+    }
+
+    /**
+     * Baixa a melhor trilha de áudio do vídeo para [target]. Se o YouTube recusar um stream
+     * (403), tenta o próximo; se todos falharem, extrai URLs novas uma vez e tenta de novo.
+     */
     suspend fun downloadAudio(
         videoId: String,
         target: File,
         onProgress: suspend (Float) -> Unit,
     ): MediaFormat? = withContext(Dispatchers.IO) {
-        val info = StreamInfo.getInfo(service, "https://www.youtube.com/watch?v=$videoId")
-        val stream = pickAudioStream(info.audioStreams)
-            ?: throw IOException("Nenhum stream de áudio disponível para este vídeo")
-        downloadRanged(stream.content, target, onProgress)
-        stream.format
+        var lastError: IOException? = null
+        repeat(EXTRACTION_ATTEMPTS) {
+            for (stream in audioStreams(videoId)) {
+                try {
+                    downloadRanged(stream.content, target, onProgress)
+                    return@withContext stream.format
+                } catch (e: HttpStatusException) {
+                    if (e.code != 403 && e.code != 410) throw e
+                    lastError = e
+                }
+            }
+        }
+        throw lastError ?: IOException("Falha no download do áudio")
     }
 
     /** Prefere M4A/AAC (44.1 kHz, que é a taxa do modelo) com maior bitrate e faixa original. */
-    private fun pickAudioStream(streams: List<AudioStream>): AudioStream? {
-        val candidates = streams.filter {
-            it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
-                (it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL)
-        }.ifEmpty { streams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP } }
-
-        return candidates
-            .sortedWith(
-                compareByDescending<AudioStream> { it.format == MediaFormat.M4A }
-                    .thenByDescending { it.averageBitrate },
-            )
-            .firstOrNull()
+    private fun rankAudioStreams(streams: List<AudioStream>): List<AudioStream> {
+        val progressive = streams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        val original = progressive.filter { it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL }
+        return original.ifEmpty { progressive }.sortedWith(
+            compareByDescending<AudioStream> { it.format == MediaFormat.M4A }
+                .thenByDescending { it.averageBitrate },
+        )
     }
 
     /**
-     * Download em blocos usando o parâmetro `range`, do mesmo jeito que o player do NewPipe faz:
-     * pedidos grandes de uma vez são estrangulados pelo YouTube.
+     * Download em blocos de 1 MiB com header Range, POST e parâmetro `rn`: exatamente o que o
+     * player do NewPipe faz com as URLs do cliente visionOS (com `range=` na URL o YouTube dá 403).
      */
     private suspend fun downloadRanged(url: String, target: File, onProgress: suspend (Float) -> Unit) {
-        val total = Regex("[?&]clen=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
-        val userAgent = if (YoutubeParsingHelper.isVisionOsStreamingUrl(url)) {
-            YoutubeParsingHelper.getVisionOsUserAgent(null)
-        } else {
-            NewPipeDownloader.USER_AGENT
-        }
+        val total = YouTubeStreams.contentLength(url)
         target.parentFile?.mkdirs()
         var position = 0L
         var requestNumber = 0
         target.outputStream().buffered().use { out ->
-            while (true) {
+            while (total == null || position < total) {
                 currentCoroutineContext().ensureActive()
-                val end = if (total != null) minOf(position + CHUNK_BYTES, total) - 1 else position + CHUNK_BYTES - 1
-                if (total != null && position >= total) break
-                val request = Request.Builder()
-                    .url("$url&rn=${requestNumber++}&range=$position-$end")
-                    .header("User-Agent", userAgent)
-                    .post(POST_BODY.toRequestBody())
+                val end = position + CHUNK_BYTES - 1
+                val request = YouTubeStreams.request(url, requestNumber++)
+                    .header("Range", "bytes=$position-${if (total != null) minOf(end, total - 1) else end}")
                     .build()
                 val received = client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw IOException("Falha no download do áudio (HTTP ${response.code})")
+                    if (response.code == 416) return@use 0L // passou do fim (tamanho desconhecido)
+                    if (!response.isSuccessful) throw HttpStatusException(response.code)
                     val body = response.body ?: throw IOException("Resposta vazia do YouTube")
                     body.byteStream().use { it.copyTo(out) }
                 }
@@ -153,6 +157,6 @@ class YouTubeRepository(private val client: OkHttpClient) {
 
     private companion object {
         const val CHUNK_BYTES = 1L shl 20 // 1 MiB por pedido
-        val POST_BODY = byteArrayOf(0x78, 0)
+        const val EXTRACTION_ATTEMPTS = 2
     }
 }

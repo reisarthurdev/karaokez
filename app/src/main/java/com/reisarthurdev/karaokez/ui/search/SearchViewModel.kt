@@ -6,6 +6,8 @@ import com.reisarthurdev.karaokez.AppContainer
 import com.reisarthurdev.karaokez.data.db.TrackEntity
 import com.reisarthurdev.karaokez.data.youtube.SearchMode
 import com.reisarthurdev.karaokez.data.youtube.SongResult
+import com.reisarthurdev.karaokez.player.PreviewPlayer
+import com.reisarthurdev.karaokez.player.PreviewState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,6 +42,16 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private var searchJob: Job? = null
+
+    private val preview = PreviewPlayer(container.context, container.youtube, viewModelScope)
+    val previewState: StateFlow<PreviewState> = preview.state
+
+    fun togglePreview(song: SongResult) = preview.toggle(song)
+    fun stopPreview() = preview.stop()
+
+    override fun onCleared() {
+        preview.release()
+    }
 
     fun onQueryChange(query: String) = _state.update { it.copy(query = query) }
 
@@ -78,6 +90,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun createKaraoke(song: SongResult) = viewModelScope.launch {
+        preview.stop()
         container.scheduler.enqueue(song)
     }
 }

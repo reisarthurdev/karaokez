@@ -1,5 +1,6 @@
 package com.reisarthurdev.karaokez.ui.search
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -62,6 +65,7 @@ import com.reisarthurdev.karaokez.data.db.TrackEntity
 import com.reisarthurdev.karaokez.data.db.TrackStatus
 import com.reisarthurdev.karaokez.data.youtube.SearchMode
 import com.reisarthurdev.karaokez.data.youtube.SongResult
+import com.reisarthurdev.karaokez.player.PreviewState
 import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.Artwork
 import com.reisarthurdev.karaokez.ui.components.formatDuration
@@ -77,6 +81,7 @@ fun SearchScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val library by viewModel.library.collectAsStateWithLifecycle()
+    val preview by viewModel.previewState.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     var selected by remember { mutableStateOf<SongResult?>(null) }
@@ -139,7 +144,13 @@ fun SearchScreen(
                 state.searched && state.results.isEmpty() -> Message("Nada encontrado.", Modifier.align(Alignment.Center))
                 else -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.navigationBarsPadding()) {
                     items(state.results, key = { it.videoId }) { song ->
-                        ResultRow(song, library[song.videoId]) { selected = song }
+                        ResultRow(
+                            song = song,
+                            existing = library[song.videoId],
+                            preview = preview.takeIf { it.videoId == song.videoId },
+                            onPreview = { viewModel.togglePreview(song) },
+                            onClick = { selected = song },
+                        )
                     }
                     if (state.loadingMore) {
                         item { Box(Modifier.fillMaxWidth().padding(16.dp), Alignment.Center) { CircularProgressIndicator() } }
@@ -174,26 +185,63 @@ fun SearchScreen(
 }
 
 @Composable
-private fun ResultRow(song: SongResult, existing: TrackEntity?, onClick: () -> Unit) {
+private fun ResultRow(
+    song: SongResult,
+    existing: TrackEntity?,
+    preview: PreviewState?,
+    onPreview: () -> Unit,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(null, song.thumbnailUrl, RoundedCornerShape(10.dp), 56.dp)
+        PreviewArtwork(song.thumbnailUrl, preview, onPreview)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(song.artist.ifBlank { null }, formatDuration(song.durationSec * 1000).takeIf { song.durationSec > 0 })
-                    .joinToString(" • "),
+                preview?.error ?: listOfNotNull(
+                    song.artist.ifBlank { null },
+                    formatDuration(song.durationSec * 1000).takeIf { song.durationSec > 0 },
+                ).joinToString(" • "),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (preview?.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (existing?.status == TrackStatus.READY) {
             Icon(Icons.Filled.CheckCircle, "Já na biblioteca", tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/**
+ * Capa com botão de prévia por cima: toca 15 s da música. O anel mostra quanto da prévia já
+ * tocou; tocar de novo para.
+ */
+@Composable
+private fun PreviewArtwork(thumbnailUrl: String?, preview: PreviewState?, onPreview: () -> Unit) {
+    Box(
+        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onPreview),
+        contentAlignment = Alignment.Center,
+    ) {
+        Artwork(null, thumbnailUrl, RoundedCornerShape(10.dp), 56.dp)
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = if (preview != null) 0.55f else 0.25f)))
+        when {
+            preview?.loading == true -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
+            preview != null && preview.error == null -> {
+                CircularProgressIndicator(
+                    progress = { preview.progress },
+                    modifier = Modifier.size(40.dp),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                    strokeWidth = 3.dp,
+                )
+                Icon(AppIcons.Pause, "Parar prévia", tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+            else -> Icon(Icons.Filled.PlayArrow, "Ouvir prévia", tint = Color.White, modifier = Modifier.size(28.dp))
         }
     }
 }
