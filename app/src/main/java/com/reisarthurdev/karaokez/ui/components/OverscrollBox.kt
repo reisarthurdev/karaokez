@@ -9,9 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 
 /**
- * Caixa do tamanho da tela que ainda assim "estica" ao arrastar (overscroll stretch do
- * Android 12+). Usada em telas sem lista (vazio, carregando, erro), pra todas as telas
- * reagirem igual ao arrastar.
+ * Caixa do tamanho da tela que "estica" ao arrastar, para telas sem lista (vazio,
+ * carregando, erro) reagirem igual ao resto do app.
  */
 @Composable
 fun OverscrollBox(
@@ -19,7 +18,7 @@ fun OverscrollBox(
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    LazyColumn(modifier.fillMaxSize()) {
+    LazyColumn(modifier.fillMaxSize().stretchOverscroll()) {
         item {
             Box(Modifier.fillParentMaxSize(), contentAlignment = contentAlignment, content = content)
         }

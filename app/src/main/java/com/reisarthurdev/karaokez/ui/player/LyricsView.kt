@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import com.reisarthurdev.karaokez.data.lyrics.LyricLine
+import com.reisarthurdev.karaokez.ui.components.stretchOverscroll
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.floor
@@ -143,7 +144,8 @@ fun SyncedLyrics(
             contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
             modifier = Modifier
                 .fillMaxSize()
-                .fadingEdges(),
+                .fadingEdges()
+                .stretchOverscroll(listState),
         ) {
             itemsIndexed(lines, key = { i, line -> "$i-${line.startMs}" }) { index, line ->
                 LyricLineItem(
@@ -161,9 +163,11 @@ fun SyncedLyrics(
 /** Letra sem tempo: só rola, sem destaque. */
 @Composable
 fun PlainLyrics(lines: List<LyricLine>, modifier: Modifier = Modifier) {
+    val listState = rememberLazyListState()
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(vertical = 48.dp),
-        modifier = modifier.fillMaxSize().fadingEdges(),
+        modifier = modifier.fillMaxSize().fadingEdges().stretchOverscroll(listState),
     ) {
         itemsIndexed(lines) { _, line ->
             Text(

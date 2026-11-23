@@ -69,6 +69,7 @@ import com.reisarthurdev.karaokez.player.PreviewState
 import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.Artwork
 import com.reisarthurdev.karaokez.ui.components.OverscrollBox
+import com.reisarthurdev.karaokez.ui.components.stretchOverscroll
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import kotlinx.coroutines.launch
 
@@ -146,7 +147,7 @@ fun SearchScreen(
                 else -> LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(bottom = 24.dp),
-                    modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                    modifier = Modifier.fillMaxSize().navigationBarsPadding().stretchOverscroll(listState),
                 ) {
                     items(state.results, key = { it.videoId }) { song ->
                         ResultRow(

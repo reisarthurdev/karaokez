@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
@@ -60,6 +61,7 @@ import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.Artwork
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import com.reisarthurdev.karaokez.ui.components.OverscrollBox
+import com.reisarthurdev.karaokez.ui.components.stretchOverscroll
 import com.reisarthurdev.karaokez.tools.ToolsDialog
 import com.reisarthurdev.karaokez.tools.ToolsViewModel
 
@@ -75,6 +77,7 @@ fun LibraryScreen(
     val selectedModel by viewModel.selectedModel.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
     var showTools by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
     var menuOpen by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<TrackEntity?>(null) }
 
@@ -120,10 +123,12 @@ fun LibraryScreen(
             list == null -> OverscrollBox(Modifier.padding(padding)) { CircularProgressIndicator() }
             list.isEmpty() -> EmptyLibrary(Modifier.padding(padding), onSearch)
             else -> LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(
                     top = padding.calculateTopPadding(),
                     bottom = padding.calculateBottomPadding() + 96.dp,
                 ),
+                modifier = Modifier.fillMaxSize().stretchOverscroll(listState),
             ) {
                 items(list, key = { it.track.videoId }) { item ->
                     LibraryRow(
