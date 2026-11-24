@@ -50,11 +50,14 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
@@ -80,6 +83,7 @@ private const val RESUME_AUTO_SCROLL_MS = 2_500L
 
 // Brilho no estilo Metrolist (Braccato.kt: raio 0,8rem ≈ sigma 6,4dp, alpha 0,5, fade 330/500 ms).
 private val GLOW_RADIUS = 7.dp
+private val GLOW_BLEED = GLOW_RADIUS * 3
 private const val GLOW_ALPHA = 0.6f
 private const val GLOW_FADE_IN_MS = 330
 private const val GLOW_FADE_OUT_MS = 500
@@ -253,9 +257,13 @@ private fun KaraokeText(line: LyricLine, isActive: Boolean, position: State<Long
                 text = line.text,
                 progress = progress,
                 featherPx = featherPx,
+                alpha = { GLOW_ALPHA * glow },
+                // Margem invisível em volta: o desfoque precisa de espaço para se espalhar,
+                // senão a camada corta o brilho num retângulo do tamanho do texto.
                 modifier = Modifier
-                    .graphicsLayer { alpha = GLOW_ALPHA * glow }
-                    .blur(GLOW_RADIUS, BlurredEdgeTreatment.Unbounded),
+                    .bleed(GLOW_BLEED)
+                    .blur(GLOW_RADIUS, BlurredEdgeTreatment.Unbounded)
+                    .padding(GLOW_BLEED),
             )
         }
         Text(
@@ -272,7 +280,13 @@ private fun KaraokeText(line: LyricLine, isActive: Boolean, position: State<Long
  * O texto em si nunca é desenhado (sem drawContent): o layout serve só de molde.
  */
 @Composable
-private fun SungLayer(text: String, progress: () -> Float, featherPx: Float, modifier: Modifier = Modifier) {
+private fun SungLayer(
+    text: String,
+    progress: () -> Float,
+    featherPx: Float,
+    modifier: Modifier = Modifier,
+    alpha: () -> Float = { 1f },
+) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         text = text,
@@ -280,13 +294,15 @@ private fun SungLayer(text: String, progress: () -> Float, featherPx: Float, mod
         color = Color.White,
         onTextLayout = { layout = it },
         modifier = modifier.drawWithContent {
-            layout?.let { drawSungFill(it, progress(), featherPx) }
+            // Opacidade no próprio desenho (não em graphicsLayer): camada com alpha é
+            // composta numa área do tamanho do texto e cortaria o brilho.
+            layout?.let { drawSungFill(it, progress(), featherPx, alpha()) }
         },
     )
 }
 
 /** Desenha em branco pleno o trecho já cantado, com borda em degradê na posição atual. */
-private fun DrawScope.drawSungFill(layout: TextLayoutResult, progress: Float, featherPx: Float) {
+private fun DrawScope.drawSungFill(layout: TextLayoutResult, progress: Float, featherPx: Float, alpha: Float) {
     val sungChars = sungChars(layout, progress) ?: return
     for (i in 0 until layout.lineCount) {
         if (sungChars <= layout.getLineStart(i)) break
@@ -297,9 +313,27 @@ private fun DrawScope.drawSungFill(layout: TextLayoutResult, progress: Float, fe
             bottom = layout.getLineBottom(i),
         ) {
             // alpha explícito: sem ele o Compose herda a opacidade da cor do layout.
-            drawText(layout, brush = sungMask(layout, i, sungChars, featherPx, Color.White), alpha = 1f)
+            drawText(layout, brush = sungMask(layout, i, sungChars, featherPx, Color.White), alpha = alpha)
         }
     }
+}
+
+/**
+ * Aumenta a área do elemento em [bleed] de cada lado sem mudar o tamanho que ele ocupa no
+ * layout (o conteúdo fica na mesma posição). Usado com `.padding(bleed)` logo depois.
+ */
+private fun Modifier.bleed(bleed: Dp): Modifier = layout { measurable, constraints ->
+    val px = bleed.roundToPx()
+    fun grow(max: Int) = if (max == Constraints.Infinity) max else max + 2 * px
+    val placeable = measurable.measure(
+        constraints.copy(
+            minWidth = constraints.minWidth + 2 * px,
+            minHeight = constraints.minHeight + 2 * px,
+            maxWidth = grow(constraints.maxWidth),
+            maxHeight = grow(constraints.maxHeight),
+        ),
+    )
+    layout(placeable.width - 2 * px, placeable.height - 2 * px) { placeable.place(-px, -px) }
 }
 
 private fun sungChars(layout: TextLayoutResult, progress: Float): Float? {
