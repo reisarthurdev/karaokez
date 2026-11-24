@@ -24,6 +24,9 @@ data class PlaybackState(
 )
 
 /** Conexão única com o [PlaybackService] via MediaController, compartilhada pelo app. */
+/** mediaId do áudio original (com voz) de uma faixa ainda em separação. */
+fun originalMediaId(videoId: String) = "$videoId#original"
+
 class PlayerConnection(private val context: Context) {
     private val lock = Mutex()
     private var controller: MediaController? = null
@@ -46,26 +49,49 @@ class PlayerConnection(private val context: Context) {
         }
     }
 
-    /** Carrega a faixa (se ainda não for a atual) e começa a tocar. */
-    suspend fun play(track: TrackEntity, autoPlay: Boolean = true) {
+    /**
+     * Carrega o instrumental da faixa (se ainda não for o atual) e toca. Se estava tocando o
+     * original da mesma faixa (durante a separação), continua do mesmo ponto e no mesmo estado.
+     */
+    suspend fun play(track: TrackEntity) {
         val c = controller()
-        if (c.currentMediaItem?.mediaId != track.videoId) {
-            val path = track.instrumentalPath ?: return
-            val item = MediaItem.Builder()
-                .setMediaId(track.videoId)
-                .setUri(Uri.fromFile(File(path)))
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(track.title)
-                        .setArtist(track.artist)
-                        .setArtworkUri(track.thumbnailPath?.let { Uri.fromFile(File(it)) })
-                        .build(),
-                )
-                .build()
-            c.setMediaItem(item)
-            c.prepare()
-            c.playWhenReady = autoPlay
-        }
+        val current = c.currentMediaItem?.mediaId
+        if (current == track.videoId) return
+        val path = track.instrumentalPath ?: return
+        val continuing = current == originalMediaId(track.videoId)
+        load(
+            c,
+            mediaId = track.videoId,
+            file = File(path),
+            track = track,
+            startMs = if (continuing) c.currentPosition else 0L,
+            playWhenReady = if (continuing) c.playWhenReady else true,
+        )
+    }
+
+    /** Toca o áudio original (com voz) enquanto o instrumental ainda está sendo separado. */
+    suspend fun playOriginal(track: TrackEntity, file: File) {
+        val c = controller()
+        val current = c.currentMediaItem?.mediaId
+        if (current == track.videoId || current == originalMediaId(track.videoId)) return
+        load(c, originalMediaId(track.videoId), file, track, startMs = 0L, playWhenReady = true)
+    }
+
+    private fun load(c: MediaController, mediaId: String, file: File, track: TrackEntity, startMs: Long, playWhenReady: Boolean) {
+        val item = MediaItem.Builder()
+            .setMediaId(mediaId)
+            .setUri(Uri.fromFile(file))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setArtworkUri(track.thumbnailPath?.let { Uri.fromFile(File(it)) })
+                    .build(),
+            )
+            .build()
+        c.setMediaItem(item, startMs)
+        c.prepare()
+        c.playWhenReady = playWhenReady
     }
 
     /** Posição atual lida direto do controller (para animação por frame). */
@@ -91,7 +117,7 @@ class PlayerConnection(private val context: Context) {
     /** Para e solta a faixa (ex.: quando ela é apagada da biblioteca). */
     fun stopIf(videoId: String) {
         val c = controller ?: return
-        if (c.currentMediaItem?.mediaId == videoId) {
+        if (c.currentMediaItem?.mediaId in setOf(videoId, originalMediaId(videoId))) {
             c.stop()
             c.clearMediaItems()
         }

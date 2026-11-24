@@ -133,7 +133,8 @@ fun LibraryScreen(
                 items(list, key = { it.track.videoId }) { item ->
                     LibraryRow(
                         item = item,
-                        onClick = { if (item.track.status == TrackStatus.READY) onOpen(item.track) },
+                        // Pronta, ou ainda processando (o player toca o original com a letra enquanto isso).
+                        onClick = { if (item.track.status == TrackStatus.READY || item.progress != null) onOpen(item.track) },
                         onRetry = { viewModel.retry(item.track) },
                         onDelete = { pendingDelete = item.track },
                         modifier = Modifier.animateItem(),

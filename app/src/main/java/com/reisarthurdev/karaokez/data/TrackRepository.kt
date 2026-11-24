@@ -20,6 +20,14 @@ class TrackRepository(context: Context, private val dao: TrackDao) {
 
     fun dirFor(videoId: String): File = File(tracksDir, videoId).apply { mkdirs() }
 
+    /**
+     * Áudio original (com voz) baixado do YouTube. Fica guardado para tocar junto com a letra
+     * enquanto a separação ainda roda. Só existe depois do download completo.
+     */
+    fun originalFile(videoId: String): File = File(File(tracksDir, videoId), "original.audio")
+
+    suspend fun setThumbnail(videoId: String, file: File) = dao.updateThumbnail(videoId, file.absolutePath)
+
     /** Cria (ou reinicia) o registro de uma faixa que vai entrar na fila de processamento. */
     suspend fun startProcessing(song: SongResult) {
         val existing = dao.get(song.videoId)

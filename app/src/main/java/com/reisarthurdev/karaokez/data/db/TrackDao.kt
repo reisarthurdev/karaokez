@@ -25,6 +25,9 @@ interface TrackDao {
     @Query("UPDATE tracks SET lyrics = :lyrics, lyricsSynced = :synced, lyricsOffsetMs = 0 WHERE videoId = :videoId")
     suspend fun updateLyrics(videoId: String, lyrics: String?, synced: Boolean)
 
+    @Query("UPDATE tracks SET thumbnailPath = :path WHERE videoId = :videoId")
+    suspend fun updateThumbnail(videoId: String, path: String)
+
     @Query("UPDATE tracks SET lyricsOffsetMs = :offsetMs WHERE videoId = :videoId")
     suspend fun updateLyricsOffset(videoId: String, offsetMs: Long)
 

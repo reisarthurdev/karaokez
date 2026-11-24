@@ -150,15 +150,18 @@ fun SyncedLyrics(
             if (userScrolling || activeIndex < 0) return@LaunchedEffect
             val sinceUser = System.currentTimeMillis() - lastUserScroll
             if (sinceUser < RESUME_AUTO_SCROLL_MS) delay(RESUME_AUTO_SCROLL_MS - sinceUser)
-            val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
-            if (target != null) {
-                listState.animateScrollBy(
-                    target.offset.toFloat(),
-                    spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessVeryLow * 3),
-                )
-            } else {
-                listState.animateScrollToItem(activeIndex)
+            // Item fora da tela: chega perto primeiro (sem animação longa), depois centraliza.
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == activeIndex }) {
+                listState.scrollToItem(activeIndex)
             }
+            val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
+                ?: return@LaunchedEffect
+            // Com o padding de cima igual a ANCHOR_FRACTION da altura, offset 0 põe o TOPO da
+            // linha na âncora; somar metade da altura dela põe o CENTRO da linha na âncora.
+            listState.animateScrollBy(
+                target.offset + target.size / 2f,
+                spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessVeryLow * 3),
+            )
         }
 
         LazyColumn(

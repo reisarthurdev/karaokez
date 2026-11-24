@@ -21,10 +21,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import com.reisarthurdev.karaokez.player.originalMediaId
+import com.reisarthurdev.karaokez.work.ProcessingProgress
 import kotlinx.coroutines.withContext
 
 data class LyricsContent(val lines: List<LyricLine>, val synced: Boolean)
@@ -40,6 +43,7 @@ sealed interface LyricsSearchState {
 
 private const val SEEK_STEP_MS = 5_000L
 private const val RESTART_LINE_AFTER_MS = 2_000L
+private const val ORIGINAL_POLL_MS = 1_000L
 
 class PlayerViewModel(private val container: AppContainer, private val videoId: String) : ViewModel() {
     val track: StateFlow<TrackEntity?> = container.tracks.observe(videoId)
@@ -66,11 +70,34 @@ class PlayerViewModel(private val container: AppContainer, private val videoId: 
     private val _lyricsSearch = MutableStateFlow<LyricsSearchState>(LyricsSearchState.Idle)
     val lyricsSearch: StateFlow<LyricsSearchState> = _lyricsSearch.asStateFlow()
 
+    /** Progresso da separação, enquanto a faixa ainda está sendo processada. */
+    val processing: StateFlow<ProcessingProgress?> = container.scheduler.observeProgress()
+        .map { it[videoId] }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** true enquanto toca o original (com voz) porque o instrumental ainda não ficou pronto. */
+    val playingOriginal: StateFlow<Boolean> = container.player.state
+        .map { it.mediaId == originalMediaId(videoId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     init {
+        // Reage ao estado da faixa: pronta → instrumental; processando → original com voz assim
+        // que o download terminar (o worker só cria o arquivo quando ele está completo).
         viewModelScope.launch {
-            val ready = track.filterNotNull().first { it.status == TrackStatus.READY }
-            container.player.play(ready)
-            _colors.value = extractColors(ready.thumbnailPath)
+            track.filterNotNull()
+                .distinctUntilChanged { a, b -> a.status == b.status && a.thumbnailPath == b.thumbnailPath }
+                .collectLatest { current ->
+                    if (_colors.value == null) _colors.value = extractColors(current.thumbnailPath)
+                    when (current.status) {
+                        TrackStatus.READY -> container.player.play(current)
+                        TrackStatus.PROCESSING -> {
+                            val original = container.tracks.originalFile(videoId)
+                            while (!original.exists()) delay(ORIGINAL_POLL_MS)
+                            container.player.playOriginal(current, original)
+                        }
+                        TrackStatus.FAILED -> Unit
+                    }
+                }
         }
     }
 

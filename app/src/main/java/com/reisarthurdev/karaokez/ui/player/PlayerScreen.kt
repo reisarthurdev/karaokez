@@ -1,7 +1,12 @@
 package com.reisarthurdev.karaokez.ui.player
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,6 +49,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -86,6 +92,8 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val colors by viewModel.colors.collectAsStateWithLifecycle()
+    val processing by viewModel.processing.collectAsStateWithLifecycle()
+    val playingOriginal by viewModel.playingOriginal.collectAsStateWithLifecycle()
     var showLyricsMenu by remember { mutableStateOf(false) }
     var showLyricsSearch by remember { mutableStateOf(false) }
 
@@ -95,14 +103,24 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
             PlayerBackground(track, colors)
 
             // Os blocos são os mesmos nas duas orientações; só muda a disposição.
-            val header: @Composable () -> Unit = { Header(track, onBack, onLyricsMenu = { showLyricsMenu = true }) }
+            val header: @Composable () -> Unit = {
+                Column {
+                    Header(track, onBack, onLyricsMenu = { showLyricsMenu = true })
+                    ProcessingBanner(
+                        visible = track?.status == TrackStatus.PROCESSING,
+                        description = processing?.description,
+                        playingOriginal = playingOriginal,
+                    )
+                }
+            }
             val lyricsArea: @Composable (Modifier) -> Unit = { modifier ->
                 Box(modifier) {
                     val content = lyrics
                     val current = track
                     when {
                         current == null || content == null -> Unit
-                        current.status != TrackStatus.READY -> CenterMessage("Esta música ainda não está pronta.")
+                        content.lines.isEmpty() && current.status == TrackStatus.PROCESSING ->
+                            CenterMessage("Buscando a letra…")
                         content.lines.isEmpty() -> NoLyrics(onSearch = { showLyricsSearch = true })
                         content.synced -> SyncedLyrics(
                             lines = content.lines,
@@ -217,6 +235,36 @@ private fun Header(track: TrackEntity?, onBack: () -> Unit, onLyricsMenu: () -> 
             Text(track?.artist.orEmpty(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
         IconButton(onClick = onLyricsMenu) { Icon(AppIcons.Lyrics, "Opções da letra", tint = Color.White) }
+    }
+}
+
+/**
+ * Aviso enquanto a voz ainda está sendo separada: mostra o progresso e se o que toca agora é o
+ * original (com voz). Some sozinho quando o instrumental fica pronto (o player troca na hora).
+ */
+@Composable
+private fun ProcessingBanner(visible: Boolean, description: String?, playingOriginal: Boolean) {
+    AnimatedVisibility(visible = visible, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        Surface(
+            color = Color.White.copy(alpha = 0.14f),
+            contentColor = Color.White,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(description ?: "Na fila", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        if (playingOriginal) "Tocando com voz; troca para o instrumental quando terminar"
+                        else "A música começa assim que o download terminar",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.75f),
+                    )
+                }
+            }
+        }
     }
 }
 

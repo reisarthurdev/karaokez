@@ -86,16 +86,31 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val trackDir = container.tracks.dirFor(videoId)
         val model = container.models.selected.value
 
+        // Letra e capa são salvas assim que chegam: o player já mostra tudo durante a separação.
         val lyricsJob = async(Dispatchers.IO) {
             runCatching { container.lyrics.find(track.title, track.artist, track.durationMs / 1000) }
                 .onFailure { Log.w(TAG, "Letra não encontrada", it) }
                 .getOrNull()
+                ?.also { found ->
+                    if (container.tracks.get(videoId)?.lyrics == null) {
+                        container.tracks.setLyrics(videoId, found.text, found.synced)
+                    }
+                }
         }
-        val thumbnailJob = async(Dispatchers.IO) { downloadThumbnail(track.thumbnailUrl, trackDir) }
+        val thumbnailJob = async(Dispatchers.IO) {
+            downloadThumbnail(track.thumbnailUrl, trackDir)?.also { container.tracks.setThumbnail(videoId, it) }
+        }
 
-        val audio = File(workDir, "source.audio")
+        // Baixa no cache e só depois move para a pasta da faixa: se o arquivo "original" existe,
+        // está completo (o player o usa enquanto a voz é separada).
+        val download = File(workDir, "source.audio")
         report(title, Stage.DOWNLOADING, 0f)
-        container.youtube.downloadAudio(videoId, audio) { report(title, Stage.DOWNLOADING, it) }
+        container.youtube.downloadAudio(videoId, download) { report(title, Stage.DOWNLOADING, it) }
+        val audio = container.tracks.originalFile(videoId)
+        if (!download.renameTo(audio)) {
+            download.copyTo(audio, overwrite = true)
+            download.delete()
+        }
 
         val modelFile = container.models.ensure(model) { report(title, Stage.MODEL, it) }
 
@@ -111,7 +126,6 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val pcm = File(workDir, "mix.f32")
         report(title, Stage.DECODING, 0f)
         val frames = AudioDecoder.decode(audio, pcm) { report(title, Stage.DECODING, it) }
-        audio.delete()
 
         if (!planJob.isCompleted) report(title, Stage.TUNING, 0f)
         val (plan, separationFile) = planJob.await()
@@ -134,14 +148,14 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val instrumental = File(trackDir, "instrumental.m4a")
         tmpOut.copyTo(instrumental, overwrite = true)
 
-        val lyrics = lyricsJob.await()
+        lyricsJob.await() // a letra (se achada) já foi salva; não sobrescreve escolha manual
         container.tracks.markReady(
             videoId = videoId,
             instrumental = instrumental,
             thumbnail = thumbnailJob.await(),
             durationMs = frames * 1000 / AudioDecoder.SAMPLE_RATE,
-            lyrics = lyrics?.text,
-            synced = lyrics?.synced ?: false,
+            lyrics = null,
+            synced = false,
         )
     }
 
