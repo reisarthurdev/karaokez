@@ -267,14 +267,17 @@ private fun KaraokeText(line: LyricLine, isActive: Boolean, position: State<Long
     }
 }
 
-/** Só o trecho já cantado, em branco; usado para o preenchimento e (desfocado) para o brilho. */
+/**
+ * Só o trecho já cantado, em branco; usado para o preenchimento e (desfocado) para o brilho.
+ * O texto em si nunca é desenhado (sem drawContent): o layout serve só de molde.
+ */
 @Composable
 private fun SungLayer(text: String, progress: () -> Float, featherPx: Float, modifier: Modifier = Modifier) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
         text = text,
         style = SyncedStyle,
-        color = Color.Transparent,
+        color = Color.White,
         onTextLayout = { layout = it },
         modifier = modifier.drawWithContent {
             layout?.let { drawSungFill(it, progress(), featherPx) }
@@ -293,7 +296,8 @@ private fun DrawScope.drawSungFill(layout: TextLayoutResult, progress: Float, fe
             right = layout.getLineRight(i) + 2f,
             bottom = layout.getLineBottom(i),
         ) {
-            drawText(layout, brush = sungMask(layout, i, sungChars, featherPx, Color.White))
+            // alpha explícito: sem ele o Compose herda a opacidade da cor do layout.
+            drawText(layout, brush = sungMask(layout, i, sungChars, featherPx, Color.White), alpha = 1f)
         }
     }
 }
