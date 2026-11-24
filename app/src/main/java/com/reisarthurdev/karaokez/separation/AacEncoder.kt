@@ -15,7 +15,7 @@ class AacEncoder(
     output: File,
     private val sampleRate: Int = AudioDecoder.SAMPLE_RATE,
     bitrate: Int = 256_000,
-) : AutoCloseable {
+) : PcmSink, AutoCloseable {
     private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
     private val muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     private val info = MediaCodec.BufferInfo()
@@ -34,7 +34,7 @@ class AacEncoder(
         codec.start()
     }
 
-    fun write(left: FloatArray, right: FloatArray, count: Int) {
+    override fun write(left: FloatArray, right: FloatArray, count: Int) {
         var i = 0
         while (i < count) {
             val index = codec.dequeueInputBuffer(TIMEOUT_US)

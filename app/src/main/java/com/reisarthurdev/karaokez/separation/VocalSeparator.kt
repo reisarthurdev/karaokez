@@ -25,10 +25,10 @@ class VocalSeparator(
     private val shape = longArrayOf(1, 4, model.dimF.toLong(), model.dimT.toLong())
 
     /**
-     * Escreve o instrumental em [encoder].
+     * Escreve o instrumental em todos os [sinks] (ex.: encoder AAC e WAV "ao vivo"), em ordem.
      * @param onProgress recebe 0..1; devolver false cancela.
      */
-    fun separate(pcm: File, frames: Long, encoder: AacEncoder, onProgress: (Float) -> Boolean) {
+    fun separate(pcm: File, frames: Long, sinks: List<PcmSink>, onProgress: (Float) -> Boolean) {
         val samples = AudioDecoder.map(pcm)
         val processor = MdxNetProcessor(model.nFft, model.dimF, model.dimT)
 
@@ -66,7 +66,7 @@ class VocalSeparator(
                     right[i] = samples[idx + 1] - right[i] * c
                 }
             }
-            encoder.write(left, right, count)
+            sinks.forEach { it.write(left, right, count) }
             written += count
         }
 

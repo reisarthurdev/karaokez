@@ -93,7 +93,7 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val colors by viewModel.colors.collectAsStateWithLifecycle()
     val processing by viewModel.processing.collectAsStateWithLifecycle()
-    val playingOriginal by viewModel.playingOriginal.collectAsStateWithLifecycle()
+    val playingLive by viewModel.playingLive.collectAsStateWithLifecycle()
     var showLyricsMenu by remember { mutableStateOf(false) }
     var showLyricsSearch by remember { mutableStateOf(false) }
 
@@ -109,7 +109,7 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                     ProcessingBanner(
                         visible = track?.status == TrackStatus.PROCESSING,
                         description = processing?.description,
-                        playingOriginal = playingOriginal,
+                        playingLive = playingLive,
                     )
                 }
             }
@@ -239,11 +239,12 @@ private fun Header(track: TrackEntity?, onBack: () -> Unit, onLyricsMenu: () -> 
 }
 
 /**
- * Aviso enquanto a voz ainda está sendo separada: mostra o progresso e se o que toca agora é o
- * original (com voz). Some sozinho quando o instrumental fica pronto (o player troca na hora).
+ * Aviso enquanto a voz ainda está sendo separada. O instrumental já toca até onde foi separado
+ * (se a música alcançar esse ponto, espera). Some quando termina: o player troca para o
+ * arquivo final na mesma posição.
  */
 @Composable
-private fun ProcessingBanner(visible: Boolean, description: String?, playingOriginal: Boolean) {
+private fun ProcessingBanner(visible: Boolean, description: String?, playingLive: Boolean) {
     AnimatedVisibility(visible = visible, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         Surface(
             color = Color.White.copy(alpha = 0.14f),
@@ -257,8 +258,8 @@ private fun ProcessingBanner(visible: Boolean, description: String?, playingOrig
                 Column {
                     Text(description ?: "Na fila", style = MaterialTheme.typography.labelLarge)
                     Text(
-                        if (playingOriginal) "Tocando com voz; troca para o instrumental quando terminar"
-                        else "A música começa assim que o download terminar",
+                        if (playingLive) "Tocando o que já foi separado"
+                        else "O instrumental começa a tocar quando a separação começar",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.75f),
                     )

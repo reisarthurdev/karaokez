@@ -77,6 +77,7 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             withContext(NonCancellable) { container.tracks.markFailed(videoId, friendlyError(e)) }
             Result.failure()
         } finally {
+            container.live.finish(videoId) // o player para de esperar mais dados
             workDir.deleteRecursively()
         }
     }
@@ -101,16 +102,9 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             downloadThumbnail(track.thumbnailUrl, trackDir)?.also { container.tracks.setThumbnail(videoId, it) }
         }
 
-        // Baixa no cache e só depois move para a pasta da faixa: se o arquivo "original" existe,
-        // está completo (o player o usa enquanto a voz é separada).
-        val download = File(workDir, "source.audio")
+        val audio = File(workDir, "source.audio")
         report(title, Stage.DOWNLOADING, 0f)
-        container.youtube.downloadAudio(videoId, download) { report(title, Stage.DOWNLOADING, it) }
-        val audio = container.tracks.originalFile(videoId)
-        if (!download.renameTo(audio)) {
-            download.copyTo(audio, overwrite = true)
-            download.delete()
-        }
+        container.youtube.downloadAudio(videoId, audio) { report(title, Stage.DOWNLOADING, it) }
 
         val modelFile = container.models.ensure(model) { report(title, Stage.MODEL, it) }
 
@@ -126,6 +120,7 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val pcm = File(workDir, "mix.f32")
         report(title, Stage.DECODING, 0f)
         val frames = AudioDecoder.decode(audio, pcm) { report(title, Stage.DECODING, it) }
+        audio.delete()
 
         if (!planJob.isCompleted) report(title, Stage.TUNING, 0f)
         val (plan, separationFile) = planJob.await()
@@ -133,13 +128,16 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         val tmpOut = File(workDir, "instrumental.m4a")
         withContext(Dispatchers.Default) {
+            // Além do .m4a final, grava um WAV "ao vivo" que o player já pode ir tocando.
             VocalSeparator(separationFile, model, plan.accelerator).use { separator ->
                 AacEncoder(tmpOut).use { encoder ->
-                    separator.separate(pcm, frames, encoder) { fraction ->
-                        if (isStopped) return@separate false
-                        // Chamado de dentro do loop Java (thread de cálculo), por isso o runBlocking.
-                        runBlocking { report(title, Stage.SEPARATING, fraction) }
-                        true
+                    container.live.open(videoId, frames).use { live ->
+                        separator.separate(pcm, frames, listOf(encoder, live)) { fraction ->
+                            if (isStopped) return@separate false
+                            // Chamado de dentro do loop Java (thread de cálculo), por isso o runBlocking.
+                            runBlocking { report(title, Stage.SEPARATING, fraction) }
+                            true
+                        }
                     }
                     encoder.finish()
                 }

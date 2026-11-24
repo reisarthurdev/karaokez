@@ -9,6 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -48,6 +53,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val TRANSITION_MS = 320
+
 private object Routes {
     const val LIBRARY = "library"
     const val SEARCH = "search"
@@ -59,7 +66,16 @@ private object Routes {
 private fun KaraokezNavHost(container: AppContainer) {
     val nav = rememberNavController()
     val toolsViewModel = viewModel { ToolsViewModel(container.tools) }
-    NavHost(navController = nav, startDestination = Routes.LIBRARY) {
+    // Transições estilo Android: a tela nova entra pela direita empurrando a atual para a
+    // esquerda; ao voltar, o contrário.
+    NavHost(
+        navController = nav,
+        startDestination = Routes.LIBRARY,
+        enterTransition = { slideInHorizontally(tween(TRANSITION_MS)) { it } },
+        exitTransition = { slideOutHorizontally(tween(TRANSITION_MS)) { -it / 4 } + fadeOut(tween(TRANSITION_MS)) },
+        popEnterTransition = { slideInHorizontally(tween(TRANSITION_MS)) { -it / 4 } + fadeIn(tween(TRANSITION_MS)) },
+        popExitTransition = { slideOutHorizontally(tween(TRANSITION_MS)) { it } },
+    ) {
         composable(Routes.LIBRARY) {
             LibraryScreen(
                 viewModel = viewModel { LibraryViewModel(container) },

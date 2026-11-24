@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import com.reisarthurdev.karaokez.player.originalMediaId
+import com.reisarthurdev.karaokez.player.liveMediaId
 import com.reisarthurdev.karaokez.work.ProcessingProgress
 import kotlinx.coroutines.withContext
 
@@ -43,7 +43,7 @@ sealed interface LyricsSearchState {
 
 private const val SEEK_STEP_MS = 5_000L
 private const val RESTART_LINE_AFTER_MS = 2_000L
-private const val ORIGINAL_POLL_MS = 1_000L
+private const val LIVE_POLL_MS = 500L
 
 class PlayerViewModel(private val container: AppContainer, private val videoId: String) : ViewModel() {
     val track: StateFlow<TrackEntity?> = container.tracks.observe(videoId)
@@ -75,14 +75,14 @@ class PlayerViewModel(private val container: AppContainer, private val videoId: 
         .map { it[videoId] }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** true enquanto toca o original (com voz) porque o instrumental ainda não ficou pronto. */
-    val playingOriginal: StateFlow<Boolean> = container.player.state
-        .map { it.mediaId == originalMediaId(videoId) }
+    /** true enquanto toca o instrumental "ao vivo" (a separação ainda não terminou). */
+    val playingLive: StateFlow<Boolean> = container.player.state
+        .map { it.mediaId == liveMediaId(videoId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     init {
-        // Reage ao estado da faixa: pronta → instrumental; processando → original com voz assim
-        // que o download terminar (o worker só cria o arquivo quando ele está completo).
+        // Reage ao estado da faixa: pronta → instrumental final; processando → instrumental "ao
+        // vivo" assim que a separação começar (toca o que já foi separado e espera o resto).
         viewModelScope.launch {
             track.filterNotNull()
                 .distinctUntilChanged { a, b -> a.status == b.status && a.thumbnailPath == b.thumbnailPath }
@@ -91,14 +91,20 @@ class PlayerViewModel(private val container: AppContainer, private val videoId: 
                     when (current.status) {
                         TrackStatus.READY -> container.player.play(current)
                         TrackStatus.PROCESSING -> {
-                            val original = container.tracks.originalFile(videoId)
-                            while (!original.exists()) delay(ORIGINAL_POLL_MS)
-                            container.player.playOriginal(current, original)
+                            while (!container.live.isActive(videoId)) delay(LIVE_POLL_MS)
+                            container.player.playLive(videoId, container.live.file(videoId)) {
+                                container.live.isActive(videoId)
+                            }
                         }
                         TrackStatus.FAILED -> Unit
                     }
                 }
         }
+    }
+
+    /** Sair do player da letra para a música (girar a tela não passa por aqui). */
+    override fun onCleared() {
+        container.player.stopIf(videoId)
     }
 
     fun positionMs(): Long = container.player.positionMs()
