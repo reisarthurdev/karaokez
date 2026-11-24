@@ -41,14 +41,10 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -82,14 +78,11 @@ private const val INACTIVE_ALPHA = 0.35f
 private const val ANCHOR_FRACTION = 0.3f
 private const val RESUME_AUTO_SCROLL_MS = 2_500L
 
-// Brilho no estilo Metrolist (valores do Braccato.kt dele: raio 0,8rem, alpha 0,5, fade 330/500 ms).
-private val GLOW_RADIUS = 12.8.dp
-private const val GLOW_ALPHA = 0.5f
-private const val GLOW_BLUR_SCALE = 0.85f
+// Brilho no estilo Metrolist (Braccato.kt: raio 0,8rem ≈ sigma 6,4dp, alpha 0,5, fade 330/500 ms).
+private val GLOW_RADIUS = 7.dp
+private const val GLOW_ALPHA = 0.6f
 private const val GLOW_FADE_IN_MS = 330
 private const val GLOW_FADE_OUT_MS = 500
-private val GlowColor = Color.White.copy(alpha = 0.9f)
-private val TransparentBrush = SolidColor(Color.White.copy(alpha = 0f))
 private val FILL_FEATHER = 28.dp
 
 /**
@@ -238,33 +231,53 @@ private fun LyricLineItem(
 
 /**
  * Texto com preenchimento progressivo (borda suave) conforme a linha é cantada, e o brilho do
- * Metrolist: uma sombra branca desfocada atrás do trecho já cantado, numa camada própria com
- * alpha 0,5. Ao sair da linha o brilho apaga devagar (500 ms), como no Metrolist.
+ * Metrolist: uma cópia do trecho já cantado, desfocada, atrás do texto. Acende em 330 ms e,
+ * ao sair da linha, apaga em 500 ms (o "rastro" de luz), como no Metrolist.
+ *
+ * O desfoque usa RenderEffect (Android 12+); em versões antigas fica só o preenchimento.
  */
 @Composable
 private fun KaraokeText(line: LyricLine, isActive: Boolean, position: State<Long>) {
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val density = LocalDensity.current
-    val featherPx = with(density) { FILL_FEATHER.toPx() }
-    val glowRadiusPx = with(density) { GLOW_RADIUS.toPx() }
+    val featherPx = with(LocalDensity.current) { FILL_FEATHER.toPx() }
     val glow by animateFloatAsState(
         targetValue = if (isActive) 1f else 0f,
         animationSpec = tween(if (isActive) GLOW_FADE_IN_MS else GLOW_FADE_OUT_MS),
         label = "glow",
     )
-    val glowPaint = remember { Paint() }
+    // Fora da linha ativa o trecho "cantado" é a linha toda (brilho residual apagando).
+    val progress = { if (isActive) line.progressAt(position.value) else 1f }
+
+    Box {
+        if (glow > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SungLayer(
+                text = line.text,
+                progress = progress,
+                featherPx = featherPx,
+                modifier = Modifier
+                    .graphicsLayer { alpha = GLOW_ALPHA * glow }
+                    .blur(GLOW_RADIUS, BlurredEdgeTreatment.Unbounded),
+            )
+        }
+        Text(
+            text = line.text,
+            style = SyncedStyle,
+            color = if (isActive) Color.White.copy(alpha = 0.4f) else Color.White,
+        )
+        if (isActive) SungLayer(text = line.text, progress = progress, featherPx = featherPx)
+    }
+}
+
+/** Só o trecho já cantado, em branco; usado para o preenchimento e (desfocado) para o brilho. */
+@Composable
+private fun SungLayer(text: String, progress: () -> Float, featherPx: Float, modifier: Modifier = Modifier) {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
-        text = line.text,
+        text = text,
         style = SyncedStyle,
-        color = if (isActive) Color.White.copy(alpha = 0.4f) else Color.White,
+        color = Color.Transparent,
         onTextLayout = { layout = it },
-        modifier = Modifier.drawWithContent {
-            val l = layout
-            // Fora da linha ativa o trecho "cantado" é a linha toda (brilho residual apagando).
-            val progress = if (isActive) line.progressAt(position.value) else 1f
-            if (l != null && glow > 0.01f) drawGlow(l, progress, featherPx, glowRadiusPx, glow, glowPaint)
-            drawContent()
-            if (l != null && isActive) drawSungFill(l, progress, featherPx)
+        modifier = modifier.drawWithContent {
+            layout?.let { drawSungFill(it, progress(), featherPx) }
         },
     )
 }
@@ -283,36 +296,6 @@ private fun DrawScope.drawSungFill(layout: TextLayoutResult, progress: Float, fe
             drawText(layout, brush = sungMask(layout, i, sungChars, featherPx, Color.White))
         }
     }
-}
-
-/** Brilho: sombra desfocada do texto, recortada (com degradê) só no trecho já cantado. */
-private fun DrawScope.drawGlow(
-    layout: TextLayoutResult,
-    progress: Float,
-    featherPx: Float,
-    radiusPx: Float,
-    strength: Float,
-    paint: Paint,
-) {
-    val sungChars = sungChars(layout, progress) ?: return
-    val pad = radiusPx * 3
-    paint.alpha = GLOW_ALPHA * strength
-    drawContext.canvas.saveLayer(Rect(-pad, -pad, size.width + pad, size.height + pad), paint)
-    // Texto transparente + sombra semitransparente: o Android desenha só a sombra.
-    drawText(layout, brush = TransparentBrush, shadow = Shadow(GlowColor, Offset.Zero, radiusPx * GLOW_BLUR_SCALE))
-    // Máscara por linha visual (faixas que se encostam no meio do espaço entre as linhas).
-    val last = layout.lineCount - 1
-    for (i in 0..last) {
-        val top = if (i == 0) -pad else (layout.getLineBottom(i - 1) + layout.getLineTop(i)) / 2
-        val bottom = if (i == last) size.height + pad else (layout.getLineBottom(i) + layout.getLineTop(i + 1)) / 2
-        drawRect(
-            brush = sungMask(layout, i, sungChars, featherPx, Color.Black),
-            topLeft = Offset(-pad, top),
-            size = Size(size.width + 2 * pad, bottom - top),
-            blendMode = BlendMode.DstIn,
-        )
-    }
-    drawContext.canvas.restore()
 }
 
 private fun sungChars(layout: TextLayoutResult, progress: Float): Float? {
