@@ -8,6 +8,7 @@ import com.reisarthurdev.karaokez.data.youtube.SearchMode
 import com.reisarthurdev.karaokez.data.youtube.SongResult
 import com.reisarthurdev.karaokez.player.PreviewPlayer
 import com.reisarthurdev.karaokez.player.PreviewState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,13 +60,24 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         if (_state.value.searched) search()
     }
 
+    /**
+     * Cada busca nova (texto ou categoria) incrementa a geração; resultado de geração antiga é
+     * descartado. Necessário porque a chamada ao YouTube é bloqueante e pode terminar depois
+     * de ser cancelada.
+     */
+    private var generation = 0
+
     fun search() {
         val query = _state.value.query.trim()
         if (query.isEmpty()) return
         searchJob?.cancel()
+        val gen = ++generation
+        val mode = _state.value.mode
         _state.update { it.copy(loading = true, error = null, results = emptyList(), nextPage = null, searched = true) }
         searchJob = viewModelScope.launch {
-            runCatching { container.youtube.search(query, _state.value.mode) }
+            val result = runSearch { container.youtube.search(query, mode) }
+            if (gen != generation) return@launch
+            result
                 .onSuccess { page -> _state.update { it.copy(results = page.items, nextPage = page.next, loading = false) } }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = e.message ?: "Falha na busca") } }
         }
@@ -75,9 +87,12 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         val current = _state.value
         val page = current.nextPage ?: return
         if (!current.canLoadMore) return
+        val gen = generation
         _state.update { it.copy(loadingMore = true) }
         searchJob = viewModelScope.launch {
-            runCatching { container.youtube.search(current.query.trim(), current.mode, page) }
+            val result = runSearch { container.youtube.search(current.query.trim(), current.mode, page) }
+            if (gen != generation) return@launch
+            result
                 .onSuccess { more ->
                     _state.update { s ->
                         val known = s.results.mapTo(HashSet()) { it.videoId }
@@ -87,6 +102,16 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
                 .onFailure { _state.update { it.copy(loadingMore = false, nextPage = null) } }
         }
     }
+
+    /** Como runCatching, mas deixa o cancelamento passar (ele não é um erro da busca). */
+    private suspend fun <T> runSearch(block: suspend () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
 
     fun createKaraoke(song: SongResult) = viewModelScope.launch {
         preview.stop()

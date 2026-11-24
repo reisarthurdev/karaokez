@@ -38,6 +38,9 @@ sealed interface LyricsSearchState {
     data class Error(val message: String) : LyricsSearchState
 }
 
+private const val SEEK_STEP_MS = 5_000L
+private const val RESTART_LINE_AFTER_MS = 2_000L
+
 class PlayerViewModel(private val container: AppContainer, private val videoId: String) : ViewModel() {
     val track: StateFlow<TrackEntity?> = container.tracks.observe(videoId)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -75,6 +78,33 @@ class PlayerViewModel(private val container: AppContainer, private val videoId: 
     fun togglePlay() = container.player.togglePlay()
     fun seekTo(ms: Long) = container.player.seekTo(ms)
     fun seekBy(deltaMs: Long) = container.player.seekBy(deltaMs)
+
+    /**
+     * Botões anterior/próximo: pulam de linha em linha da letra sincronizada (útil para ensaiar
+     * um trecho). "Anterior" depois de 2 s dentro da linha volta ao começo dela, como num player
+     * de música. Sem letra sincronizada, voltam/avançam 5 s.
+     */
+    fun previousLine() = jumpLine(forward = false)
+    fun nextLine() = jumpLine(forward = true)
+
+    private fun jumpLine(forward: Boolean) {
+        val offset = track.value?.lyricsOffsetMs ?: 0L
+        val starts = lyrics.value?.takeIf { it.synced }?.lines?.map { it.startMs }?.filter { it >= 0 }.orEmpty()
+        if (starts.isEmpty()) {
+            seekBy(if (forward) SEEK_STEP_MS else -SEEK_STEP_MS)
+            return
+        }
+        val position = positionMs() - offset
+        val current = starts.indexOfLast { it <= position }
+        val target = if (forward) {
+            starts.getOrNull(current + 1) ?: return
+        } else if (current >= 0 && position - starts[current] > RESTART_LINE_AFTER_MS) {
+            starts[current]
+        } else {
+            starts.getOrNull(current - 1) ?: 0L
+        }
+        seekTo(target + offset)
+    }
 
     fun adjustOffset(deltaMs: Long) = viewModelScope.launch {
         val current = track.value?.lyricsOffsetMs ?: 0L

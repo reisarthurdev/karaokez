@@ -121,7 +121,8 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                     positionMs = viewModel::positionMs,
                     onToggle = viewModel::togglePlay,
                     onSeek = viewModel::seekTo,
-                    onSeekBy = viewModel::seekBy,
+                    onPrevious = viewModel::previousLine,
+                    onNext = viewModel::nextLine,
                 )
             }
 
@@ -226,7 +227,8 @@ private fun Controls(
     positionMs: () -> Long,
     onToggle: () -> Unit,
     onSeek: (Long) -> Unit,
-    onSeekBy: (Long) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
 ) {
     var position by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
@@ -256,26 +258,13 @@ private fun Controls(
             Text(formatDuration(shown), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
             Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
         }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onSeekBy(-5_000) }, modifier = Modifier.size(56.dp)) {
-                Icon(AppIcons.Rewind, "Voltar 5 segundos", tint = Color.White, modifier = Modifier.size(32.dp))
-            }
-            FilledIconButton(
-                onClick = onToggle,
-                modifier = Modifier.size(76.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color.Black),
-            ) {
-                Icon(
-                    if (isPlaying) AppIcons.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (isPlaying) "Pausar" else "Tocar",
-                    modifier = Modifier.size(38.dp),
-                )
-            }
-            IconButton(onClick = { onSeekBy(5_000) }, modifier = Modifier.size(56.dp)) {
-                Icon(AppIcons.Forward, "Avançar 5 segundos", tint = Color.White, modifier = Modifier.size(32.dp))
-            }
-        }
+        Spacer(Modifier.height(12.dp))
+        TransportButtons(
+            isPlaying = isPlaying,
+            onToggle = onToggle,
+            onPrevious = onPrevious,
+            onNext = onNext,
+        )
     }
 }
 
