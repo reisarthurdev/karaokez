@@ -101,8 +101,11 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         // Na 1ª vez com cada modelo, mede o acelerador mais rápido do aparelho. Roda em paralelo
         // com a decodificação, que mal usa a CPU.
-        val acceleratorJob = async(Dispatchers.Default) {
-            container.accelerators.cached(model) ?: container.accelerators.tune(modelFile, model)
+        val planJob = async(Dispatchers.Default) {
+            val fp16File = container.models.fp16(model)
+            val plan = container.accelerators.cached(model) ?: container.accelerators.tune(modelFile, fp16File, model)
+            // Se o plano salvo pede fp16 mas o arquivo sumiu, usa o fp32.
+            if (plan.fp16 && fp16File != null) plan to fp16File else plan.copy(fp16 = false) to modelFile
         }
 
         val pcm = File(workDir, "mix.f32")
@@ -110,13 +113,13 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val frames = AudioDecoder.decode(audio, pcm) { report(title, Stage.DECODING, it) }
         audio.delete()
 
-        if (!acceleratorJob.isCompleted) report(title, Stage.TUNING, 0f)
-        val accelerator = acceleratorJob.await()
-        Log.i(TAG, "Separando com ${model.name} em $accelerator")
+        if (!planJob.isCompleted) report(title, Stage.TUNING, 0f)
+        val (plan, separationFile) = planJob.await()
+        Log.i(TAG, "Separando com ${model.name} em $plan")
 
         val tmpOut = File(workDir, "instrumental.m4a")
         withContext(Dispatchers.Default) {
-            VocalSeparator(modelFile, model, accelerator).use { separator ->
+            VocalSeparator(separationFile, model, plan.accelerator).use { separator ->
                 AacEncoder(tmpOut).use { encoder ->
                     separator.separate(pcm, frames, encoder) { fraction ->
                         if (isStopped) return@separate false

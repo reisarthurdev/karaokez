@@ -18,6 +18,7 @@ import java.io.IOException
 
 /** Baixa (uma vez) e guarda os modelos ONNX, e lembra qual modelo o usuário escolheu. */
 class ModelManager(context: Context, private val client: OkHttpClient) {
+    private val appContext = context.applicationContext
     private val dir = File(context.filesDir, "models").apply { mkdirs() }
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val downloadLock = Mutex()
@@ -71,6 +72,22 @@ class ModelManager(context: Context, private val client: OkHttpClient) {
             if (!part.renameTo(file)) throw IOException("Não consegui salvar o modelo")
         }
         file
+    }
+
+    /**
+     * Versão fp16 do modelo, copiada dos assets do APK na primeira vez. Null se o modelo não
+     * tiver fp16 ou se o APK foi compilado sem ela (build local).
+     */
+    suspend fun fp16(model: SeparationModel): File? = withContext(Dispatchers.IO) {
+        val asset = model.fp16Asset ?: return@withContext null
+        val file = File(dir, asset.substringAfterLast('/'))
+        if (file.exists()) return@withContext file
+        runCatching {
+            val tmp = File(dir, "${file.name}.part")
+            appContext.assets.open(asset).use { input -> tmp.outputStream().use { input.copyTo(it) } }
+            if (!tmp.renameTo(file)) throw IOException("Não consegui salvar o modelo fp16")
+            file
+        }.getOrNull()
     }
 
     private companion object {

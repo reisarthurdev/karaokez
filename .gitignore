@@ -10,3 +10,6 @@ build/
 .kotlin/
 *.jks
 *.keystore
+
+# Gerado no CI (.github/scripts/make_fp16.py)
+app/src/main/assets/models/

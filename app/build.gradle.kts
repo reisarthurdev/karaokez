@@ -64,7 +64,7 @@ android {
     }
 
     androidResources {
-        noCompress += "apk" // o plugin é copiado dos assets por stream; sem compressão é mais rápido
+        noCompress += listOf("apk", "onnx") // copiados dos assets por stream; sem compressão é mais rápido
     }
 
     packaging {

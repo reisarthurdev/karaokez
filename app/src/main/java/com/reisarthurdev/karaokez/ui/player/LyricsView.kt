@@ -1,6 +1,7 @@
 package com.reisarthurdev.karaokez.ui.player
 
 import android.os.Build
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -56,6 +58,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,17 +72,23 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.min
 
+// Valores padrão do Metrolist (Settings.kt / Lines.kt): 36sp em negrito, entrelinha 1,3x,
+// texto centralizado, linha ativa no meio da tela, linhas apagadas com alpha 0,35.
 private val SyncedStyle = TextStyle(
-    fontSize = 30.sp,
-    lineHeight = 38.sp,
-    fontWeight = FontWeight.ExtraBold,
+    fontSize = 36.sp,
+    lineHeight = (36 * 1.3).sp,
+    fontWeight = FontWeight.Bold,
     letterSpacing = (-0.5).sp,
+    textAlign = TextAlign.Center,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
 )
-private val PlainStyle = SyncedStyle.copy(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+private val PlainStyle = SyncedStyle.copy(fontSize = 26.sp, lineHeight = (26 * 1.3).sp)
 
-private const val INACTIVE_ALPHA = 0.35f
-/** Linha ativa fica a ~30% da altura (como no Metrolist / Apple Music). */
-private const val ANCHOR_FRACTION = 0.3f
+private const val UNLIT_ALPHA = 0.35f
+private const val ANCHOR_FRACTION = 0.5f
+private const val LINE_ALPHA_MS = 750
+private const val LINE_SCALE_MS = 800
+private val MAX_DISTANCE_BLUR = 8.dp
 private const val RESUME_AUTO_SCROLL_MS = 2_500L
 
 // Brilho no estilo Metrolist (Braccato.kt: raio 0,8rem ≈ sigma 6,4dp, alpha 0,5, fade 330/500 ms).
@@ -186,7 +196,7 @@ fun PlainLyrics(lines: List<LyricLine>, modifier: Modifier = Modifier) {
                 line.text,
                 style = PlainStyle,
                 color = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp),
             )
         }
     }
@@ -200,15 +210,28 @@ private fun LyricLineItem(
     position: State<Long>,
     onClick: () -> Unit,
 ) {
-    val alpha by animateFloatAsState(if (isActive) 1f else INACTIVE_ALPHA, tween(350), label = "alpha")
+    // Como no Metrolist: a linha inteira acende/apaga (750 ms) e as outras encolhem conforme a
+    // distância da atual (800 ms), as duas com FastOutSlowIn.
+    val alpha by animateFloatAsState(
+        if (isActive) 1f else UNLIT_ALPHA,
+        tween(LINE_ALPHA_MS, easing = FastOutSlowInEasing),
+        label = "alpha",
+    )
     val scale by animateFloatAsState(
-        if (isActive) 1f else 0.94f,
-        spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow),
+        when {
+            isActive -> 1f
+            distance <= 1 -> 0.97f
+            distance <= 3 -> 0.93f
+            distance == 4 -> 0.90f
+            else -> 0.85f
+        },
+        tween(LINE_SCALE_MS, easing = FastOutSlowInEasing),
         label = "scale",
     )
+    // Desfoque progressivo: cresce com a distância até 8 dp (o máximo do Metrolist).
     val blur by animateDpAsState(
-        if (isActive || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) 0.dp else (min(distance, 4) * 1.2f).dp,
-        tween(400),
+        if (isActive || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) 0.dp else MAX_DISTANCE_BLUR * (min(distance, 5) / 5f),
+        tween(LINE_ALPHA_MS, easing = FastOutSlowInEasing),
         label = "blur",
     )
 
@@ -216,14 +239,15 @@ private fun LyricLineItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .padding(horizontal = 28.dp, vertical = 10.dp)
+            .padding(horizontal = 24.dp, vertical = 8.dp)
             .graphicsLayer {
                 this.alpha = alpha
                 scaleX = scale
                 scaleY = scale
-                transformOrigin = TransformOrigin(0f, 0.5f)
+                transformOrigin = TransformOrigin.Center
             }
             .then(if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier),
+        contentAlignment = Alignment.Center,
     ) {
         if (line.isInterlude) {
             InterludeDots(line, isActive, position)
@@ -234,11 +258,14 @@ private fun LyricLineItem(
 }
 
 /**
- * Texto com preenchimento progressivo (borda suave) conforme a linha é cantada, e o brilho do
- * Metrolist: uma cópia do trecho já cantado, desfocada, atrás do texto. Acende em 330 ms e,
- * ao sair da linha, apaga em 500 ms (o "rastro" de luz), como no Metrolist.
+ * Linha da letra no estilo Metrolist.
  *
- * O desfoque usa RenderEffect (Android 12+); em versões antigas fica só o preenchimento.
+ * - Letra sincronizada por linha (LRCLIB comum): a linha inteira acende de uma vez; não há
+ *   preenchimento da esquerda para a direita, igual ao Metrolist com LRC.
+ * - Letra com tempo por palavra (LRC "enhanced"): o trecho cantado vai sendo preenchido.
+ *
+ * Nos dois casos a linha ativa ganha um brilho (cópia desfocada do texto aceso), que acende em
+ * 330 ms e apaga em 500 ms quando a linha termina. O brilho usa RenderEffect (Android 12+).
  */
 @Composable
 private fun KaraokeText(line: LyricLine, isActive: Boolean, position: State<Long>) {
@@ -248,10 +275,11 @@ private fun KaraokeText(line: LyricLine, isActive: Boolean, position: State<Long
         animationSpec = tween(if (isActive) GLOW_FADE_IN_MS else GLOW_FADE_OUT_MS),
         label = "glow",
     )
-    // Fora da linha ativa o trecho "cantado" é a linha toda (brilho residual apagando).
-    val progress = { if (isActive) line.progressAt(position.value) else 1f }
+    val wordSynced = line.words != null
+    // Sem tempo por palavra, a linha ativa está "toda cantada".
+    val progress = { if (isActive && wordSynced) line.progressAt(position.value) else 1f }
 
-    Box {
+    Box(Modifier.fillMaxWidth()) {
         if (glow > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             SungLayer(
                 text = line.text,
@@ -269,9 +297,11 @@ private fun KaraokeText(line: LyricLine, isActive: Boolean, position: State<Long
         Text(
             text = line.text,
             style = SyncedStyle,
-            color = if (isActive) Color.White.copy(alpha = 0.4f) else Color.White,
+            // Palavra a palavra: o texto base fica apagado e o trecho cantado é pintado por cima.
+            color = if (isActive && wordSynced) Color.White.copy(alpha = UNLIT_ALPHA) else Color.White,
+            modifier = Modifier.fillMaxWidth(),
         )
-        if (isActive) SungLayer(text = line.text, progress = progress, featherPx = featherPx)
+        if (isActive && wordSynced) SungLayer(text = line.text, progress = progress, featherPx = featherPx)
     }
 }
 
@@ -293,7 +323,7 @@ private fun SungLayer(
         style = SyncedStyle,
         color = Color.White,
         onTextLayout = { layout = it },
-        modifier = modifier.drawWithContent {
+        modifier = modifier.fillMaxWidth().drawWithContent {
             // Opacidade no próprio desenho (não em graphicsLayer): camada com alpha é
             // composta numa área do tamanho do texto e cortaria o brilho.
             layout?.let { drawSungFill(it, progress(), featherPx, alpha()) }

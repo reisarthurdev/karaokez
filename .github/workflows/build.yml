@@ -40,6 +40,11 @@ jobs:
             echo "::warning::Secrets de assinatura não configurados: APK assinado com chave de debug."
           fi
 
+      - name: Gerar modelo fp16 (embutido no APK)
+        run: |
+          pip install --quiet onnx onnxconverter-common
+          python3 .github/scripts/make_fp16.py app/src/main/assets/models
+
       # O APK já sai com o NewPipeExtractor mais novo embutido; se essa versão não compilar
       # (ex.: JitPack ainda processando), cai para a versão fixada no catálogo.
       - name: Compilar

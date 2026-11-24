@@ -49,43 +49,59 @@ enum class Accelerator {
     }
 }
 
+/** Como separar: em qual [Accelerator] e se com o modelo em fp16. */
+data class SeparationPlan(val accelerator: Accelerator, val fp16: Boolean) {
+    override fun toString() = "${if (fp16) "fp16" else "fp32"}/$accelerator"
+}
+
 /**
- * Descobre, uma vez por aparelho e modelo, qual [Accelerator] separa mais rápido: roda o modelo
- * em cada um, mede o tempo e confere se a saída bate com a da CPU (aceleradores em fp16 podem
- * errar). O resultado fica salvo.
+ * Descobre, uma vez por aparelho e modelo, a forma mais rápida de rodar a separação: testa cada
+ * [Accelerator] com o modelo fp32 e (se houver) fp16, mede o tempo e confere se a saída bate com
+ * a do fp32 na CPU (aceleradores e fp16 podem errar). O resultado fica salvo.
  */
 class AcceleratorTuner(context: Context) {
     private val prefs = context.getSharedPreferences("accelerator", Context.MODE_PRIVATE)
 
-    fun cached(model: SeparationModel): Accelerator? =
-        prefs.getString(key(model), null)?.let { name -> Accelerator.entries.firstOrNull { it.name == name } }
+    fun cached(model: SeparationModel): SeparationPlan? {
+        val saved = prefs.getString(key(model), null) ?: return null
+        val accelerator = Accelerator.entries.firstOrNull { it.name == saved.substringAfter(':') } ?: return null
+        return SeparationPlan(accelerator, fp16 = saved.startsWith("FP16:"))
+    }
 
-    /** Mede todos os aceleradores (leva alguns segundos) e salva o mais rápido que acerta. */
-    fun tune(modelFile: File, model: SeparationModel): Accelerator {
+    /** Mede todas as combinações (leva alguns segundos) e salva a mais rápida que acerta. */
+    fun tune(fp32File: File, fp16File: File?, model: SeparationModel): SeparationPlan {
         val env = OrtEnvironment.getEnvironment()
         val input = sampleInput(model)
         val shape = longArrayOf(1, 4, model.dimF.toLong(), model.dimT.toLong())
+        val candidates = buildList {
+            Accelerator.entries.forEach { add(SeparationPlan(it, fp16 = false) to fp32File) }
+            if (fp16File != null) Accelerator.entries.forEach { add(SeparationPlan(it, fp16 = true) to fp16File) }
+        }
 
         var reference: FloatArray? = null
-        var best = Accelerator.CPU
+        var best = SeparationPlan(Accelerator.CPU, fp16 = false)
         var bestMs = Long.MAX_VALUE
-        for (accelerator in Accelerator.entries) {
-            val result = runCatching { benchmark(env, modelFile, accelerator, input, shape) }
-                .onFailure { Log.i(TAG, "$accelerator indisponível: ${it.message}") }
+        for ((plan, file) in candidates) {
+            val (ms, output) = runCatching { benchmark(env, file, plan.accelerator, input, shape) }
+                .onFailure { Log.i(TAG, "$plan indisponível: ${it.message}") }
                 .getOrNull() ?: continue
-            val (ms, output) = result
-            if (accelerator == Accelerator.CPU) reference = output
-            val accurate = reference?.let { relativeError(output, it) < MAX_RELATIVE_ERROR } ?: false
-            Log.i(TAG, "$accelerator: ${ms}ms, preciso=$accurate")
-            if (!accurate) continue
-            // A CPU é a base (vem primeiro); outro só ganha se for ao menos 10% mais rápido,
-            // para não escolher por ruído de medição.
-            if (accelerator == Accelerator.CPU || ms < bestMs * 0.9) {
-                best = accelerator
+            // A primeira candidata é fp32/CPU: vira a referência de precisão e o tempo base.
+            if (reference == null) {
+                if (plan.fp16 || plan.accelerator != Accelerator.CPU) continue
+                reference = output
+                bestMs = ms
+                Log.i(TAG, "$plan: ${ms}ms (referência)")
+                continue
+            }
+            val error = relativeError(output, reference)
+            Log.i(TAG, "$plan: ${ms}ms, erro relativo=$error")
+            // Só troca se acertar e for ao menos 10% mais rápido (evita escolher por ruído).
+            if (error < MAX_RELATIVE_ERROR && ms < bestMs * 0.9) {
+                best = plan
                 bestMs = ms
             }
         }
-        prefs.edit { putString(key(model), best.name) }
+        prefs.edit { putString(key(model), "${if (best.fp16) "FP16" else "FP32"}:${best.accelerator.name}") }
         return best
     }
 
@@ -141,6 +157,6 @@ class AcceleratorTuner(context: Context) {
         const val TAG = "AcceleratorTuner"
         const val MAX_RELATIVE_ERROR = 0.02
         /** Incrementar quando a lógica de teste mudar, para refazer a medição. */
-        const val TUNER_VERSION = 1
+        const val TUNER_VERSION = 2
     }
 }
