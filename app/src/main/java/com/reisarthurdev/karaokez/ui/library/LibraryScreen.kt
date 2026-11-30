@@ -114,7 +114,7 @@ fun LibraryScreen(
         val list = items
         when {
             list == null -> OverscrollBox(Modifier.padding(padding)) { CircularProgressIndicator() }
-            list.isEmpty() -> EmptyLibrary(Modifier.padding(padding), onSearch)
+            list.isEmpty() -> EmptyLibrary(Modifier.padding(padding))
             else -> LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(
@@ -252,26 +252,16 @@ private fun StatusLine(item: LibraryItem, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun EmptyLibrary(modifier: Modifier, onSearch: () -> Unit) {
+private fun EmptyLibrary(modifier: Modifier) {
     OverscrollBox(modifier) {
-    Column(
-        modifier = Modifier.padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(AppIcons.Mic, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(16.dp))
-        Text("Nenhum karaokê ainda", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Busque uma música, o app tira a voz e salva o instrumental com a letra sincronizada.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(24.dp))
-        TextButton(onClick = onSearch) { Text("Buscar música") }
-    }
+        Column(
+            modifier = Modifier.padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(AppIcons.Mic, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(16.dp))
+            Text("Nenhum karaokê ainda", style = MaterialTheme.typography.headlineSmall)
+        }
     }
 }
 
