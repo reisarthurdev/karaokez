@@ -365,13 +365,6 @@ private fun LyricsMenuSheet(
             Text("Letra", style = MaterialTheme.typography.titleLarge)
             if (hasSyncedLyrics) {
                 Spacer(Modifier.height(16.dp))
-                Text("Sincronia", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Se a letra está adiantada, use +. Se está atrasada, use −.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { onAdjust(-250) }) { Text("−0,25s") }
                     Text(
@@ -382,7 +375,8 @@ private fun LyricsMenuSheet(
                     )
                     OutlinedButton(onClick = { onAdjust(250) }) { Text("+0,25s") }
                 }
-                TextButton(onClick = { onAdjust(0) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Zerar") }
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(onClick = { onAdjust(0) }, modifier = Modifier.fillMaxWidth()) { Text("Zerar") }
             }
             Spacer(Modifier.height(16.dp))
             FilledTonalButton(onClick = onSearch, modifier = Modifier.fillMaxWidth()) {

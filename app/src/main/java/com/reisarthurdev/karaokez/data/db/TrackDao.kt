@@ -16,6 +16,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE videoId = :videoId")
     suspend fun get(videoId: String): TrackEntity?
 
+    @Query("SELECT * FROM tracks WHERE status = :status")
+    suspend fun withStatus(status: TrackStatus): List<TrackEntity>
+
     @Upsert
     suspend fun upsert(track: TrackEntity)
 

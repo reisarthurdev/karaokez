@@ -3,6 +3,9 @@ package com.reisarthurdev.karaokez.ui.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -55,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -75,7 +79,7 @@ import com.reisarthurdev.karaokez.ui.components.stretchOverscroll
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel,
@@ -88,6 +92,11 @@ fun SearchScreen(
     val preview by viewModel.previewState.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    // Abrir a folha com o teclado aberto faz os dois disputarem o espaço (folha cortada/pulando).
+    // Então: fecha o teclado e só mostra a folha quando ele terminar de sumir.
+    var pendingSelection by remember { mutableStateOf<SongResult?>(null) }
+    val imeVisible = WindowInsets.isImeVisible
     var selected by remember { mutableStateOf<SongResult?>(null) }
     val listState = rememberLazyListState()
 
@@ -157,7 +166,11 @@ fun SearchScreen(
                             existing = library[song.videoId],
                             preview = preview.takeIf { it.videoId == song.videoId },
                             onPreview = { viewModel.togglePreview(song) },
-                            onClick = { selected = song },
+                            onClick = {
+                                keyboard?.hide()
+                                focusManager.clearFocus()
+                                pendingSelection = song
+                            },
                         )
                     }
                     if (state.loadingMore) {
@@ -165,6 +178,14 @@ fun SearchScreen(
                     }
                 }
             }
+        }
+    }
+
+    LaunchedEffect(pendingSelection, imeVisible) {
+        val song = pendingSelection ?: return@LaunchedEffect
+        if (!imeVisible) {
+            selected = song
+            pendingSelection = null
         }
     }
 

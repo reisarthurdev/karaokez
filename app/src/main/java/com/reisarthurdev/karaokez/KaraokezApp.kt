@@ -12,6 +12,10 @@ import com.reisarthurdev.karaokez.separation.LiveSeparation
 import com.reisarthurdev.karaokez.separation.ModelManager
 import com.reisarthurdev.karaokez.tools.ToolsManager
 import com.reisarthurdev.karaokez.work.ProcessingScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -23,7 +27,11 @@ class KaraokezApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Músicas que ficaram no meio da separação voltam para a fila sozinhas.
+        appScope.launch { runCatching { container.scheduler.resumeInterrupted() } }
     }
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 }
 
 /** Injeção de dependência manual: o app é pequeno demais para justificar Hilt. */

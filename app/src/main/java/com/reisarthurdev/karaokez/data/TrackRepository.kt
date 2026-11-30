@@ -17,6 +17,7 @@ class TrackRepository(context: Context, private val dao: TrackDao) {
     fun observeAll(): Flow<List<TrackEntity>> = dao.observeAll()
     fun observe(videoId: String): Flow<TrackEntity?> = dao.observe(videoId)
     suspend fun get(videoId: String): TrackEntity? = dao.get(videoId)
+    suspend fun processing(): List<TrackEntity> = dao.withStatus(TrackStatus.PROCESSING)
 
     fun dirFor(videoId: String): File = File(tracksDir, videoId).apply { mkdirs() }
 

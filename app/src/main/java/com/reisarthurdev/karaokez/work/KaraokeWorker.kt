@@ -63,8 +63,11 @@ class KaraokeWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             // Parada pelo sistema (será reagendada) ou pelo usuário (a UI já tratou o registro).
             throw e
         } catch (e: MdxNetProcessor.CancelledException) {
-            Result.failure()
+            // Parada pelo sistema (app em segundo plano): volta para a fila e recomeça depois.
+            Result.retry()
         } catch (e: Throwable) {
+            // Erro causado pela própria parada (ex.: thread interrompida) também não é falha real.
+            if (isStopped) return Result.retry()
             Log.e(TAG, "Falha processando $videoId", e)
             withContext(NonCancellable) { container.tracks.markFailed(videoId, friendlyError(e)) }
             Result.failure()

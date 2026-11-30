@@ -12,6 +12,7 @@ import com.reisarthurdev.karaokez.data.TrackRepository
 import com.reisarthurdev.karaokez.data.youtube.SongResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 
 data class ProcessingProgress(val stage: Stage, val progress: Float) {
     val description: String get() = KaraokeWorker.describe(stage, progress)
@@ -31,6 +32,20 @@ class ProcessingScheduler(context: Context, private val tracks: TrackRepository)
             .build()
         // Um trabalho por música; a fila de verdade é o Mutex dentro do worker.
         workManager.enqueueUniqueWork(videoTag(song.videoId), ExistingWorkPolicy.REPLACE, request)
+    }
+
+    /**
+     * Retoma músicas que ficaram "processando" sem trabalho ativo (o Android parou o app em
+     * segundo plano, o celular reiniciou...). Chamado ao abrir o app.
+     */
+    suspend fun resumeInterrupted() {
+        val active = workManager.getWorkInfosByTagFlow(TAG).first()
+            .filter { !it.state.isFinished }
+            .flatMap { it.tags }
+            .toSet()
+        tracks.processing()
+            .filter { videoTag(it.videoId) !in active }
+            .forEach { enqueue(SongResult(it.videoId, it.title, it.artist, it.durationMs / 1000, it.thumbnailUrl)) }
     }
 
     fun cancel(videoId: String) {
