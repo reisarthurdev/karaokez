@@ -85,11 +85,13 @@ import com.reisarthurdev.karaokez.data.lyrics.LrcLibTrack
 import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.Artwork
 import com.reisarthurdev.karaokez.ui.components.OverscrollBox
+import com.reisarthurdev.karaokez.ui.components.stretchOverscroll
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import java.io.File
 import java.util.Locale
 
 private const val LIT_TINT = 0.35f
+private val SHEET_BUTTON_HEIGHT = 64.dp
 
 @Composable
 fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
@@ -361,28 +363,40 @@ private fun LyricsMenuSheet(
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
-            Text("Letra", style = MaterialTheme.typography.titleLarge)
-            if (hasSyncedLyrics) {
-                Spacer(Modifier.height(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onAdjust(-250) }) { Text("−0,25s") }
-                    Text(
-                        String.format(Locale("pt", "BR"), "%+.2fs", offsetMs / 1000f),
-                        modifier = Modifier.weight(1f).clickable { onAdjust(0) },
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    OutlinedButton(onClick = { onAdjust(250) }) { Text("+0,25s") }
+        // Lista de um item só para ter a "puxadinha" ao arrastar para cima; puxar para baixo
+        // continua fechando a folha.
+        LazyColumn(Modifier.fillMaxWidth().stretchOverscroll(stretchTop = false)) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp)) {
+                    Text("Letra", style = MaterialTheme.typography.titleLarge)
+                    if (hasSyncedLyrics) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onAdjust(-250) }) { Text("−0,25s") }
+                            Text(
+                                String.format(Locale("pt", "BR"), "%+.2fs", offsetMs / 1000f),
+                                modifier = Modifier.weight(1f).clickable { onAdjust(0) },
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            OutlinedButton(onClick = { onAdjust(250) }) { Text("+0,25s") }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    // Zerar e Buscar lado a lado, dividindo a largura.
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (hasSyncedLyrics) {
+                            FilledTonalButton(onClick = { onAdjust(0) }, modifier = Modifier.weight(1f).height(SHEET_BUTTON_HEIGHT)) {
+                                Text("Zerar")
+                            }
+                        }
+                        FilledTonalButton(onClick = onSearch, modifier = Modifier.weight(1f).height(SHEET_BUTTON_HEIGHT)) {
+                            Icon(Icons.Filled.Search, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Buscar letra")
+                        }
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                FilledTonalButton(onClick = { onAdjust(0) }, modifier = Modifier.fillMaxWidth()) { Text("Zerar") }
-            }
-            Spacer(Modifier.height(16.dp))
-            FilledTonalButton(onClick = onSearch, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.Search, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Buscar outra letra")
             }
         }
     }

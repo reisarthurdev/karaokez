@@ -24,10 +24,12 @@ import androidx.compose.ui.unit.Velocity
  *
  * @param listState se informado, o efeito próprio só age quando a lista não rola; quando rola,
  *                  o efeito nativo da lista já faz o trabalho.
+ * @param stretchTop false para não esticar ao puxar para baixo (ex.: dentro de bottom sheet,
+ *                   onde puxar para baixo precisa continuar fechando a folha).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Modifier.stretchOverscroll(listState: LazyListState? = null): Modifier {
+fun Modifier.stretchOverscroll(listState: LazyListState? = null, stretchTop: Boolean = true): Modifier {
     val effect = ScrollableDefaults.overscrollEffect()
     val currentState by rememberUpdatedState(listState)
     val connection = remember(effect) {
@@ -38,6 +40,8 @@ fun Modifier.stretchOverscroll(listState: LazyListState? = null): Modifier {
             @Suppress("DEPRECATION") // NestedScrollSource.Drag = arrasto do dedo
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (!active || source != NestedScrollSource.Drag || available.y == 0f) return Offset.Zero
+                // Puxar para baixo (y > 0) estica o topo; sem stretchTop, deixa o gesto para o pai.
+                if (!stretchTop && available.y > 0f && !effect.isInProgress) return Offset.Zero
                 return effect.applyToScroll(Offset(0f, available.y), source) { Offset.Zero }
             }
 
