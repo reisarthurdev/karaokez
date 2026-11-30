@@ -276,13 +276,6 @@ private fun ConfirmSheet(song: SongResult, existing: TrackEntity?, onCreate: () 
                 Text("Gerar karaokê")
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "O áudio é baixado, a voz é removida no próprio celular e a letra sincronizada é buscada no LRCLIB.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 

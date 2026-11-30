@@ -73,13 +73,13 @@ import kotlin.math.floor
 import kotlin.math.min
 
 // Valores padrão do Metrolist (Settings.kt / Lines.kt): 36sp em negrito, entrelinha 1,3x,
-// texto centralizado, linha ativa no meio da tela, linhas apagadas com alpha 0,35.
+// alinhado à esquerda, linha ativa no meio da tela, linhas apagadas com alpha 0,35.
 private val SyncedStyle = TextStyle(
     fontSize = 36.sp,
     lineHeight = (36 * 1.3).sp,
     fontWeight = FontWeight.Bold,
     letterSpacing = (-0.5).sp,
-    textAlign = TextAlign.Center,
+    textAlign = TextAlign.Start,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
 )
 private val PlainStyle = SyncedStyle.copy(fontSize = 26.sp, lineHeight = (26 * 1.3).sp)
@@ -91,12 +91,6 @@ private const val LINE_SCALE_MS = 800
 private val MAX_DISTANCE_BLUR = 8.dp
 private const val RESUME_AUTO_SCROLL_MS = 2_500L
 
-// Brilho no estilo Metrolist (Braccato.kt: raio 0,8rem ≈ sigma 6,4dp, alpha 0,5, fade 330/500 ms).
-private val GLOW_RADIUS = 7.dp
-private val GLOW_BLEED = GLOW_RADIUS * 3
-private const val GLOW_ALPHA = 0.6f
-private const val GLOW_FADE_IN_MS = 330
-private const val GLOW_FADE_OUT_MS = 500
 private val FILL_FEATHER = 28.dp
 
 /**
@@ -114,6 +108,8 @@ fun SyncedLyrics(
     positionMs: () -> Long,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** Cor do trecho já cantado (o Metrolist usa um tom claro da cor da capa). */
+    litColor: Color = Color.White,
 ) {
     val currentPositionProvider by rememberUpdatedState(positionMs)
     val position = remember { mutableLongStateOf(0L) }
@@ -178,6 +174,7 @@ fun SyncedLyrics(
                     isActive = index == activeIndex,
                     distance = if (activeIndex < 0) index + 1 else abs(index - activeIndex),
                     position = position,
+                    litColor = litColor,
                     onClick = { onSeek(line.startMs + offsetMs) },
                 )
             }
@@ -211,6 +208,7 @@ private fun LyricLineItem(
     isActive: Boolean,
     distance: Int,
     position: State<Long>,
+    litColor: Color,
     onClick: () -> Unit,
 ) {
     // Como no Metrolist: a linha inteira acende/apaga (750 ms) e as outras encolhem conforme a
@@ -247,64 +245,44 @@ private fun LyricLineItem(
                 this.alpha = alpha
                 scaleX = scale
                 scaleY = scale
-                transformOrigin = TransformOrigin.Center
+                transformOrigin = TransformOrigin(0f, 0.5f)
             }
             .then(if (blur > 0.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.CenterStart,
     ) {
         if (line.isInterlude) {
             InterludeDots(line, isActive, position)
         } else {
-            KaraokeText(line, isActive, position)
+            KaraokeText(line, isActive, position, litColor)
         }
     }
 }
 
 /**
- * Linha da letra no estilo Metrolist.
- *
- * - Letra sincronizada por linha (LRCLIB comum): a linha inteira acende de uma vez; não há
- *   preenchimento da esquerda para a direita, igual ao Metrolist com LRC.
- * - Letra com tempo por palavra (LRC "enhanced"): o trecho cantado vai sendo preenchido.
- *
- * Nos dois casos a linha ativa ganha um brilho (cópia desfocada do texto aceso), que acende em
- * 330 ms e apaga em 500 ms quando a linha termina. O brilho usa RenderEffect (Android 12+).
+ * Linha da letra no estilo Metrolist: a linha atual vai clareando conforme é cantada (borda
+ * suave andando pelo texto); o que ainda não foi cantado fica apagado como as outras linhas.
+ * Sem tempo por palavra (LRC comum), o avanço é estimado ao longo da duração da linha.
  */
 @Composable
-private fun KaraokeText(line: LyricLine, isActive: Boolean, position: State<Long>) {
+private fun KaraokeText(line: LyricLine, isActive: Boolean, position: State<Long>, litColor: Color) {
     val featherPx = with(LocalDensity.current) { FILL_FEATHER.toPx() }
-    val glow by animateFloatAsState(
-        targetValue = if (isActive) 1f else 0f,
-        animationSpec = tween(if (isActive) GLOW_FADE_IN_MS else GLOW_FADE_OUT_MS),
-        label = "glow",
-    )
-    val wordSynced = line.words != null
-    // Sem tempo por palavra, a linha ativa está "toda cantada".
-    val progress = { if (isActive && wordSynced) line.progressAt(position.value) else 1f }
-
     Box(Modifier.fillMaxWidth()) {
-        if (glow > 0.01f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            SungLayer(
-                text = line.text,
-                progress = progress,
-                featherPx = featherPx,
-                alpha = { GLOW_ALPHA * glow },
-                // Margem invisível em volta: o desfoque precisa de espaço para se espalhar,
-                // senão a camada corta o brilho num retângulo do tamanho do texto.
-                modifier = Modifier
-                    .bleed(GLOW_BLEED)
-                    .blur(GLOW_RADIUS, BlurredEdgeTreatment.Unbounded)
-                    .padding(GLOW_BLEED),
-            )
-        }
         Text(
             text = line.text,
             style = SyncedStyle,
-            // Palavra a palavra: o texto base fica apagado e o trecho cantado é pintado por cima.
-            color = if (isActive && wordSynced) Color.White.copy(alpha = UNLIT_ALPHA) else Color.White,
+            // Na linha atual o texto base fica apagado e o trecho cantado é pintado por cima;
+            // nas outras, o apagado vem do alpha da linha inteira.
+            color = if (isActive) Color.White.copy(alpha = UNLIT_ALPHA) else Color.White,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (isActive && wordSynced) SungLayer(text = line.text, progress = progress, featherPx = featherPx)
+        if (isActive) {
+            SungLayer(
+                text = line.text,
+                progress = { line.progressAt(position.value) },
+                featherPx = featherPx,
+                color = litColor,
+            )
+        }
     }
 }
 
@@ -317,8 +295,8 @@ private fun SungLayer(
     text: String,
     progress: () -> Float,
     featherPx: Float,
+    color: Color,
     modifier: Modifier = Modifier,
-    alpha: () -> Float = { 1f },
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
@@ -327,15 +305,13 @@ private fun SungLayer(
         color = Color.White,
         onTextLayout = { layout = it },
         modifier = modifier.fillMaxWidth().drawWithContent {
-            // Opacidade no próprio desenho (não em graphicsLayer): camada com alpha é
-            // composta numa área do tamanho do texto e cortaria o brilho.
-            layout?.let { drawSungFill(it, progress(), featherPx, alpha()) }
+            layout?.let { drawSungFill(it, progress(), featherPx, color) }
         },
     )
 }
 
 /** Desenha em branco pleno o trecho já cantado, com borda em degradê na posição atual. */
-private fun DrawScope.drawSungFill(layout: TextLayoutResult, progress: Float, featherPx: Float, alpha: Float) {
+private fun DrawScope.drawSungFill(layout: TextLayoutResult, progress: Float, featherPx: Float, color: Color) {
     val sungChars = sungChars(layout, progress) ?: return
     for (i in 0 until layout.lineCount) {
         if (sungChars <= layout.getLineStart(i)) break
@@ -346,27 +322,9 @@ private fun DrawScope.drawSungFill(layout: TextLayoutResult, progress: Float, fe
             bottom = layout.getLineBottom(i),
         ) {
             // alpha explícito: sem ele o Compose herda a opacidade da cor do layout.
-            drawText(layout, brush = sungMask(layout, i, sungChars, featherPx, Color.White), alpha = alpha)
+            drawText(layout, brush = sungMask(layout, i, sungChars, featherPx, color), alpha = 1f)
         }
     }
-}
-
-/**
- * Aumenta a área do elemento em [bleed] de cada lado sem mudar o tamanho que ele ocupa no
- * layout (o conteúdo fica na mesma posição). Usado com `.padding(bleed)` logo depois.
- */
-private fun Modifier.bleed(bleed: Dp): Modifier = layout { measurable, constraints ->
-    val px = bleed.roundToPx()
-    fun grow(max: Int) = if (max == Constraints.Infinity) max else max + 2 * px
-    val placeable = measurable.measure(
-        constraints.copy(
-            minWidth = constraints.minWidth + 2 * px,
-            minHeight = constraints.minHeight + 2 * px,
-            maxWidth = grow(constraints.maxWidth),
-            maxHeight = grow(constraints.maxHeight),
-        ),
-    )
-    layout(placeable.width - 2 * px, placeable.height - 2 * px) { placeable.place(-px, -px) }
 }
 
 private fun sungChars(layout: TextLayoutResult, progress: Float): Float? {

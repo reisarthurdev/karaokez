@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +87,8 @@ import com.reisarthurdev.karaokez.ui.components.formatDuration
 import java.io.File
 import java.util.Locale
 
+private const val LIT_TINT = 0.35f
+
 @Composable
 fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
     val track by viewModel.track.collectAsStateWithLifecycle()
@@ -93,6 +96,12 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val colors by viewModel.colors.collectAsStateWithLifecycle()
     val processing by viewModel.processing.collectAsStateWithLifecycle()
+    // Trecho cantado: branco puxado para a cor da capa (como o rosa do Metrolist).
+    val litColor by animateColorAsState(
+        colors?.top?.let { lerp(Color.White, it, LIT_TINT) } ?: Color.White,
+        tween(800),
+        label = "litColor",
+    )
     val playingLive by viewModel.playingLive.collectAsStateWithLifecycle()
     var showLyricsMenu by remember { mutableStateOf(false) }
     var showLyricsSearch by remember { mutableStateOf(false) }
@@ -127,6 +136,7 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
                             offsetMs = current.lyricsOffsetMs,
                             positionMs = viewModel::positionMs,
                             onSeek = viewModel::seekTo,
+                            litColor = litColor,
                         )
                         else -> PlainLyrics(content.lines)
                     }

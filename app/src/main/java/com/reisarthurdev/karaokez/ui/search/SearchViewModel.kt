@@ -10,6 +10,7 @@ import com.reisarthurdev.karaokez.player.PreviewPlayer
 import com.reisarthurdev.karaokez.player.PreviewState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +33,8 @@ data class SearchUiState(
     val canLoadMore: Boolean get() = nextPage != null && !loading && !loadingMore
 }
 
+private const val TYPING_DEBOUNCE_MS = 500L
+
 class SearchViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
@@ -53,7 +56,18 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         preview.release()
     }
 
-    fun onQueryChange(query: String) = _state.update { it.copy(query = query) }
+    private var debounceJob: Job? = null
+
+    /** Busca sozinha quando a pessoa para de digitar (sem precisar apertar Enter). */
+    fun onQueryChange(query: String) {
+        _state.update { it.copy(query = query) }
+        debounceJob?.cancel()
+        if (query.isBlank()) return
+        debounceJob = viewModelScope.launch {
+            delay(TYPING_DEBOUNCE_MS)
+            search()
+        }
+    }
 
     fun onModeChange(mode: SearchMode) {
         _state.update { it.copy(mode = mode) }
@@ -68,6 +82,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     private var generation = 0
 
     fun search() {
+        debounceJob?.cancel() // Enter busca na hora; não precisa da busca automática depois
         val query = _state.value.query.trim()
         if (query.isEmpty()) return
         searchJob?.cancel()
