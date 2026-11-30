@@ -13,13 +13,23 @@ object CpuInfo {
      */
     fun performanceCores(): Int {
         val total = Runtime.getRuntime().availableProcessors()
-        val freqs = (0 until total).mapNotNull { cpu ->
+        val ids = performanceCoreIds() ?: return total.coerceIn(1, 4)
+        return ids.size.coerceIn(2, MAX_THREADS).coerceAtMost(total)
+    }
+
+    /**
+     * Índices (a partir de 0) dos núcleos rápidos, do mais rápido para o mais lento.
+     * Null se o sysfs não puder ser lido.
+     */
+    fun performanceCoreIds(): List<Int>? {
+        val total = Runtime.getRuntime().availableProcessors()
+        val freqs = (0 until total).map { cpu ->
             runCatching {
                 File("/sys/devices/system/cpu/cpu$cpu/cpufreq/cpuinfo_max_freq").readText().trim().toLong()
-            }.getOrNull()
+            }.getOrNull() ?: return null
         }
-        if (freqs.size != total || freqs.isEmpty()) return total.coerceIn(1, 4)
+        if (freqs.isEmpty()) return null
         val max = freqs.max()
-        return freqs.count { it >= max * 0.8 }.coerceIn(2, MAX_THREADS).coerceAtMost(total)
+        return freqs.indices.filter { freqs[it] >= max * 0.8 }.sortedByDescending { freqs[it] }
     }
 }

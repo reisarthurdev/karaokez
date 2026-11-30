@@ -58,6 +58,8 @@ import com.reisarthurdev.karaokez.separation.SeparationModel
 import com.reisarthurdev.karaokez.ui.components.AnimatedMenu
 import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.MenuEntry
+import com.reisarthurdev.karaokez.ui.components.SongArtSize
+import com.reisarthurdev.karaokez.ui.components.songCard
 import com.reisarthurdev.karaokez.ui.components.Artwork
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import com.reisarthurdev.karaokez.ui.components.OverscrollBox
@@ -178,13 +180,13 @@ private fun LibraryRow(
     var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
-            .fillMaxWidth()
+            .songCard()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
             .animateContentSize(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Artwork(track.thumbnailPath, track.thumbnailUrl, RoundedCornerShape(12.dp), 64.dp)
+        Artwork(track.thumbnailPath, track.thumbnailUrl, RoundedCornerShape(14.dp), SongArtSize)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

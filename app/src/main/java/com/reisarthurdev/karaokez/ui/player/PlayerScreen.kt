@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -96,6 +98,12 @@ fun PlayerScreen(viewModel: PlayerViewModel, onBack: () -> Unit) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     val colors by viewModel.colors.collectAsStateWithLifecycle()
     val processing by viewModel.processing.collectAsStateWithLifecycle()
+    // Tela não apaga enquanto o player está aberto (dá para cantar sem tocar no celular).
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
     // Trecho cantado: branco puxado para a cor da capa (como o rosa do Metrolist).
     val litColor by animateColorAsState(
         colors?.top?.let { lerp(Color.White, it, LIT_TINT) } ?: Color.White,

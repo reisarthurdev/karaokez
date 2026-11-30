@@ -19,6 +19,12 @@ enum class Accelerator {
     /** CPU padrão do ONNX Runtime (kernels ARM otimizados). Funciona sempre. */
     CPU,
 
+    /**
+     * CPU com as threads presas aos núcleos rápidos. O Android às vezes põe threads nos núcleos
+     * fracos (ex.: Cortex-A510), e a mais lenta atrasa todas.
+     */
+    CPU_BIG_CORES,
+
     /** XNNPACK: biblioteca de redes neurais do Google, muito otimizada para ARM. */
     XNNPACK,
 
@@ -35,6 +41,14 @@ enum class Accelerator {
         val threads = CpuInfo.performanceCores()
         when (this@Accelerator) {
             CPU -> setIntraOpNumThreads(threads)
+            CPU_BIG_CORES -> {
+                val cores = CpuInfo.performanceCoreIds()?.take(threads)
+                    ?: throw IllegalStateException("núcleos não identificados")
+                setIntraOpNumThreads(cores.size)
+                // Uma entrada por thread extra (a thread que chama roda a sua parte também);
+                // o ONNX Runtime numera os processadores a partir de 1.
+                addConfigEntry("session.intra_op_thread_affinities", cores.drop(1).joinToString(";") { "${it + 1}" })
+            }
             XNNPACK -> {
                 // Recomendação do ONNX Runtime: as threads ficam com o XNNPACK, não com a sessão.
                 setIntraOpNumThreads(1)
@@ -157,6 +171,6 @@ class AcceleratorTuner(context: Context) {
         const val TAG = "AcceleratorTuner"
         const val MAX_RELATIVE_ERROR = 0.02
         /** Incrementar quando a lógica de teste mudar, para refazer a medição. */
-        const val TUNER_VERSION = 2
+        const val TUNER_VERSION = 3
     }
 }

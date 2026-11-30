@@ -69,6 +69,8 @@ import com.reisarthurdev.karaokez.player.PreviewState
 import com.reisarthurdev.karaokez.ui.components.AppIcons
 import com.reisarthurdev.karaokez.ui.components.Artwork
 import com.reisarthurdev.karaokez.ui.components.OverscrollBox
+import com.reisarthurdev.karaokez.ui.components.SongArtSize
+import com.reisarthurdev.karaokez.ui.components.songCard
 import com.reisarthurdev.karaokez.ui.components.stretchOverscroll
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import kotlinx.coroutines.launch
@@ -199,7 +201,7 @@ private fun ResultRow(
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.songCard().clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PreviewArtwork(song.thumbnailUrl, preview, onPreview)
@@ -230,10 +232,10 @@ private fun ResultRow(
 @Composable
 private fun PreviewArtwork(thumbnailUrl: String?, preview: PreviewState?, onPreview: () -> Unit) {
     Box(
-        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onPreview),
+        modifier = Modifier.size(SongArtSize).clip(RoundedCornerShape(14.dp)).clickable(onClick = onPreview),
         contentAlignment = Alignment.Center,
     ) {
-        Artwork(null, thumbnailUrl, RoundedCornerShape(10.dp), 56.dp)
+        Artwork(null, thumbnailUrl, RoundedCornerShape(14.dp), SongArtSize)
         Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = if (preview != null) 0.55f else 0.25f)))
         when {
             preview?.loading == true -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
