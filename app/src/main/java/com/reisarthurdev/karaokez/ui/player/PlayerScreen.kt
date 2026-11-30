@@ -280,30 +280,18 @@ private fun Controls(
     onNext: () -> Unit,
 ) {
     var position by remember { mutableLongStateOf(0L) }
-    var dragging by remember { mutableStateOf(false) }
-    var dragValue by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) { while (true) withFrameMillis { if (!dragging) position = positionMs() } }
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(Unit) { while (true) withFrameMillis { position = positionMs() } }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
-        val fraction = if (durationMs > 0) (position.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-        Slider(
-            value = if (dragging) dragValue else fraction,
-            onValueChange = {
-                dragging = true
-                dragValue = it
-            },
-            onValueChangeFinished = {
-                onSeek((dragValue * durationMs).toLong())
-                dragging = false
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-            ),
+        WavySeekBar(
+            progress = { if (durationMs > 0) position.toFloat() / durationMs else 0f },
+            playing = isPlaying,
+            onDragFraction = { dragFraction = it },
+            onSeek = { onSeek((it * durationMs).toLong()) },
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            val shown = if (dragging) (dragValue * durationMs).toLong() else position
+            val shown = dragFraction?.let { (it * durationMs).toLong() } ?: position
             Text(formatDuration(shown), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
             Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
         }

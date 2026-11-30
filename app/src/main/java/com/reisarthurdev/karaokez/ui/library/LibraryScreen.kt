@@ -28,8 +28,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -57,7 +55,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reisarthurdev.karaokez.data.db.TrackEntity
 import com.reisarthurdev.karaokez.data.db.TrackStatus
 import com.reisarthurdev.karaokez.separation.SeparationModel
+import com.reisarthurdev.karaokez.ui.components.AnimatedMenu
 import com.reisarthurdev.karaokez.ui.components.AppIcons
+import com.reisarthurdev.karaokez.ui.components.MenuEntry
 import com.reisarthurdev.karaokez.ui.components.Artwork
 import com.reisarthurdev.karaokez.ui.components.formatDuration
 import com.reisarthurdev.karaokez.ui.components.OverscrollBox
@@ -91,21 +91,14 @@ fun LibraryScreen(
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Modelo de separação") },
-                                leadingIcon = { Icon(AppIcons.Tune, null) },
-                                onClick = { menuOpen = false; showSettings = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Atualizar ferramentas") },
-                                leadingIcon = { Icon(Icons.Filled.Refresh, null) },
-                                onClick = {
-                                    menuOpen = false
-                                    showTools = true
-                                },
-                            )
-                        }
+                        AnimatedMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            entries = listOf(
+                                MenuEntry("Modelo de separação", AppIcons.Tune) { showSettings = true },
+                                MenuEntry("Atualizar ferramentas", Icons.Filled.Refresh) { showTools = true },
+                            ),
+                        )
                     }
                 },
             )
@@ -207,20 +200,16 @@ private fun LibraryRow(
         }
         Box {
             IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Opções") }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                if (track.status != TrackStatus.READY || item.isInterrupted) {
-                    DropdownMenuItem(
-                        text = { Text("Processar de novo") },
-                        leadingIcon = { Icon(Icons.Filled.Refresh, null) },
-                        onClick = { menuOpen = false; onRetry() },
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text(if (item.progress != null) "Cancelar e apagar" else "Apagar") },
-                    leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                    onClick = { menuOpen = false; onDelete() },
-                )
-            }
+            AnimatedMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                entries = buildList {
+                    if (track.status != TrackStatus.READY || item.isInterrupted) {
+                        add(MenuEntry("Processar de novo", Icons.Filled.Refresh, onRetry))
+                    }
+                    add(MenuEntry(if (item.progress != null) "Cancelar e apagar" else "Apagar", Icons.Filled.Delete, onDelete))
+                },
+            )
         }
     }
 }
