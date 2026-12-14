@@ -50,7 +50,6 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     val previewState: StateFlow<PreviewState> = preview.state
 
     fun togglePreview(song: SongResult) = preview.toggle(song)
-    fun stopPreview() = preview.stop()
 
     override fun onCleared() {
         preview.release()

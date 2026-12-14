@@ -6,7 +6,6 @@ package com.reisarthurdev.karaokez.separation
  *
  * @param outputsVocals true quando o modelo devolve a VOZ; aí o instrumental é
  *                      `mix - voz * compensate` (mesma conta que o UVR faz).
- * @param relativeCost tempo relativo por trecho, medido em CPU (HQ = 1.0).
  * @param fp16Asset versão fp16 embutida no APK (gerada no CI), se houver.
  */
 enum class SeparationModel(
@@ -19,7 +18,6 @@ enum class SeparationModel(
     val dimT: Int = 256,
     val outputsVocals: Boolean = false,
     val compensate: Float = 1f,
-    val relativeCost: Float,
     val fp16Asset: String? = null,
 ) {
     FAST(
@@ -31,7 +29,6 @@ enum class SeparationModel(
         dimF = 2048,
         outputsVocals = true,
         compensate = 1.03f,
-        relativeCost = 0.33f,
         fp16Asset = "models/UVR_MDXNET_1_9703.fp16.onnx",
     ),
     INST_HQ3(
@@ -41,7 +38,6 @@ enum class SeparationModel(
         sizeBytes = 66_759_214,
         nFft = 6144,
         dimF = 3072,
-        relativeCost = 1f,
     ),
     KARAOKE(
         label = "Karaokê",
@@ -50,7 +46,6 @@ enum class SeparationModel(
         sizeBytes = 52_786_726,
         nFft = 5120,
         dimF = 2048,
-        relativeCost = 0.63f,
     ),
     ;
 

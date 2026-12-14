@@ -6,8 +6,9 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// Assinatura de release vem de variáveis de ambiente (secrets do GitHub Actions).
-// Sem elas, o release é assinado com a chave de debug, só pra não sair um APK inválido.
+// Assinatura: se houver secrets do GitHub Actions, usa a chave deles; senão, a chave de debug
+// FIXA do repositório (app/debug.keystore, senha pública "android"). Chave fixa = toda
+// atualização instala por cima da anterior, sem precisar configurar nada.
 val keystorePath: String? = System.getenv("KEYSTORE_PATH")
 
 android {
@@ -28,6 +29,12 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (keystorePath != null) {
             create("release") {
                 storeFile = file(keystorePath)
@@ -40,15 +47,17 @@ android {
 
     buildTypes {
         release {
-            // Sem R8: NewPipeExtractor (Rhino) e ONNX Runtime usam reflexão/JNI e
-            // minificar sem poder testar no aparelho é pedir crash em produção.
-            isMinifyEnabled = false
+            // R8: remove código e recursos não usados das bibliotecas e otimiza o resto.
+            // (O NewPipe, que não convivia com o R8, mora no plugin e não passa por aqui.)
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
     compileOptions {
-        // NewPipeExtractor exige desugaring com java.nio abaixo do API 33.
+        // Desugaring mantido por compatibilidade com APIs Java novas em Android antigo.
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -64,7 +73,9 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("apk", "onnx") // copiados dos assets por stream; sem compressão é mais rápido
+        // O plugin (.apk) já vem comprimido por dentro; o modelo .onnx fica comprimido (~1 MB a menos)
+        // porque só é copiado dos assets uma vez.
+        noCompress += "apk"
     }
 
     packaging {
@@ -93,8 +104,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

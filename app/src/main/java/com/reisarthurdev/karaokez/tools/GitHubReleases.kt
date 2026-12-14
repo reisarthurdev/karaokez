@@ -14,7 +14,6 @@ import java.io.IOException
 @Serializable
 data class GitHubRelease(
     val name: String? = null,
-    val body: String? = null,
     val assets: List<GitHubAsset> = emptyList(),
 )
 
